@@ -21,13 +21,14 @@
 namespace MBLogik\TCUAPIClient\Client;
 
 use Httpful\Exception\ConnectionErrorException;
-use Httpful\Request;
 use Httpful\Response;
 use MBLogik\TCUAPIClient\Config\Configuration;
 use MBLogik\TCUAPIClient\Exceptions\AuthenticationException;
 use MBLogik\TCUAPIClient\Exceptions\NetworkException;
 use MBLogik\TCUAPIClient\Exceptions\TCUAPIException;
 use MBLogik\TCUAPIClient\Exceptions\ValidationException;
+use MBLogik\TCUAPIClient\Http\HttpClientInterface;
+use MBLogik\TCUAPIClient\Http\HttpfulHttpClient;
 use MBLogik\TCUAPIClient\Http\Logger\DatabaseLogger;
 use MBLogik\TCUAPIClient\Resources\AdmissionResource;
 use MBLogik\TCUAPIClient\Resources\ApplicantResource;
@@ -46,6 +47,7 @@ use MBLogik\TCUAPIClient\Resources\ForeignApplicantResource;
 class TCUAPIClient
 {
     private Configuration $config;
+    private HttpClientInterface $httpClient;
     private ?DatabaseLogger $logger = null;
     private ApplicantResource $applicants;
     private AdmissionResource $admissions;
@@ -59,7 +61,7 @@ class TCUAPIClient
     private PostgraduateResource $postgraduate;
     private ForeignApplicantResource $foreignApplicants;
 
-    public function __construct(Configuration $config)
+    public function __construct(Configuration $config, ?HttpClientInterface $httpClient = null)
     {
         $this->config = $config;
 
@@ -73,12 +75,8 @@ class TCUAPIClient
         if ($this->config->isDatabaseLoggingEnabled() && $this->config->getDatabaseConfig()) {
             $this->logger = new DatabaseLogger($this->config->getDatabaseConfig());
         }
-
-        // Configure HTTP client defaults for XML
-        Request::init()
-            ->sendsType('application/xml')
-            ->expectsType('application/xml')
-            ->timeout($this->config->getTimeout());
+        // Initialize HTTP client (default Httpful implementation)
+        $this->httpClient = $httpClient ?? new HttpfulHttpClient($this->config->getTimeout());
 
         // Initialize resource classes
         $this->applicants = new ApplicantResource($this);
@@ -210,20 +208,36 @@ class TCUAPIClient
 
         while ($attempts < $maxAttempts) {
             try {
-                $request = Request::$method($url)
-                    ->body($xmlBody)
-                    ->addHeaders($this->getHeaders());
+                $response = $this->httpClient->sendRequest(
+                    $method,
+                    $url,
+                    $this->getHeaders(),
+                    $xmlBody
+                );
 
-                $response = $request->send();
+                // Bridge our abstraction back to Httpful\Response to minimise changes.
+                // If the underlying client is Httpful, we can just return the original.
+                if ($response instanceof \MBLogik\TCUAPIClient\Http\HttpfulHttpResponse) {
+                    /** @var \Httpful\Response $httpfulResponse */
+                    $httpfulResponse = (new \ReflectionProperty($response, 'response'))->getValue($response);
+                    return $httpfulResponse;
+                }
 
-                if ($response->hasErrors()) {
+                // Fallback for non-Httpful implementations.
+                $httpfulResponse = new Response(
+                    $response->getBody(),
+                    $response->getStatusCode(),
+                    $response->getHeaders()
+                );
+
+                if ($httpfulResponse->hasErrors()) {
                     throw new TCUAPIException(
-                        "API Error: " . ($response->body ?? 'Unknown error'),
-                        $response->code
+                        "API Error: " . ($httpfulResponse->body ?? 'Unknown error'),
+                        $httpfulResponse->code
                     );
                 }
 
-                return $response;
+                return $httpfulResponse;
 
             } catch (ConnectionErrorException $e) {
                 $attempts++;
