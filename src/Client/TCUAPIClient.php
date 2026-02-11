@@ -20,15 +20,14 @@
 
 namespace MBLogik\TCUAPIClient\Client;
 
-use Httpful\Exception\ConnectionErrorException;
-use Httpful\Response;
 use MBLogik\TCUAPIClient\Config\Configuration;
 use MBLogik\TCUAPIClient\Exceptions\AuthenticationException;
 use MBLogik\TCUAPIClient\Exceptions\NetworkException;
 use MBLogik\TCUAPIClient\Exceptions\TCUAPIException;
 use MBLogik\TCUAPIClient\Exceptions\ValidationException;
 use MBLogik\TCUAPIClient\Http\HttpClientInterface;
-use MBLogik\TCUAPIClient\Http\HttpfulHttpClient;
+use MBLogik\TCUAPIClient\Http\HttpResponseInterface;
+use MBLogik\TCUAPIClient\Http\NativeHttpClient;
 use MBLogik\TCUAPIClient\Http\Logger\DatabaseLogger;
 use MBLogik\TCUAPIClient\Resources\AdmissionResource;
 use MBLogik\TCUAPIClient\Resources\ApplicantResource;
@@ -75,8 +74,8 @@ class TCUAPIClient
         if ($this->config->isDatabaseLoggingEnabled() && $this->config->getDatabaseConfig()) {
             $this->logger = new DatabaseLogger($this->config->getDatabaseConfig());
         }
-        // Initialize HTTP client (default Httpful implementation)
-        $this->httpClient = $httpClient ?? new HttpfulHttpClient($this->config->getTimeout());
+        // Initialize HTTP client (default native implementation)
+        $this->httpClient = $httpClient ?? new NativeHttpClient($this->config->getTimeout());
 
         // Initialize resource classes
         $this->applicants = new ApplicantResource($this);
@@ -201,48 +200,27 @@ class TCUAPIClient
         }
     }
 
-    private function executeRequest(string $url, string $xmlBody, string $method): Response
+    private function executeRequest(string $url, string $xmlBody, string $method): HttpResponseInterface
     {
         $attempts = 0;
         $maxAttempts = $this->config->getRetryAttempts();
 
         while ($attempts < $maxAttempts) {
             try {
-                $response = $this->httpClient->sendRequest(
+                return $this->httpClient->sendRequest(
                     $method,
                     $url,
                     $this->getHeaders(),
                     $xmlBody
                 );
-
-                // Bridge our abstraction back to Httpful\Response to minimise changes.
-                // If the underlying client is Httpful, we can just return the original.
-                if ($response instanceof \MBLogik\TCUAPIClient\Http\HttpfulHttpResponse) {
-                    /** @var \Httpful\Response $httpfulResponse */
-                    $httpfulResponse = (new \ReflectionProperty($response, 'response'))->getValue($response);
-                    return $httpfulResponse;
-                }
-
-                // Fallback for non-Httpful implementations.
-                $httpfulResponse = new Response(
-                    $response->getBody(),
-                    $response->getStatusCode(),
-                    $response->getHeaders()
-                );
-
-                if ($httpfulResponse->hasErrors()) {
-                    throw new TCUAPIException(
-                        "API Error: " . ($httpfulResponse->body ?? 'Unknown error'),
-                        $httpfulResponse->code
-                    );
-                }
-
-                return $httpfulResponse;
-
-            } catch (ConnectionErrorException $e) {
+            } catch (\Throwable $e) {
                 $attempts++;
                 if ($attempts >= $maxAttempts) {
-                    throw new NetworkException("Connection failed after {$maxAttempts} attempts: " . $e->getMessage(), 0, $e);
+                    throw new NetworkException(
+                        "Connection failed after {$maxAttempts} attempts: " . $e->getMessage(),
+                        0,
+                        $e
+                    );
                 }
 
                 // Wait before retrying (exponential backoff)
@@ -262,20 +240,22 @@ class TCUAPIClient
         ];
     }
 
-    private function processResponse(Response $response): array
+    private function processResponse(HttpResponseInterface $response): array
     {
-        if ($response->code === 401) {
+        $statusCode = $response->getStatusCode();
+
+        if ($statusCode === 401) {
             throw new AuthenticationException("Authentication failed. Please check your credentials.");
         }
 
-        if ($response->code >= 400) {
+        if ($statusCode >= 400) {
             throw new TCUAPIException(
-                "API request failed with status {$response->code}",
-                $response->code
+                "API request failed with status {$statusCode}",
+                $statusCode
             );
         }
 
-        return $this->parseXMLResponse($response->body);
+        return $this->parseXMLResponse($response->getBody());
     }
 
     /**
