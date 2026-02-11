@@ -2,39 +2,46 @@
 
 namespace MBLogik\TCUAPIClient\Http;
 
-use Httpful\Response;
-
 class HttpfulHttpResponse implements HttpResponseInterface
 {
-    private Response $response;
+    /**
+     * @var int
+     */
+    private int $statusCode;
 
-    public function __construct(Response $response)
+    /**
+     * @var array<string,string|string[]>
+     */
+    private array $headers;
+
+    /**
+     * @var string
+     */
+    private string $body;
+
+    /**
+     * @param array<string,string|string[]> $headers
+     */
+    public function __construct(int $statusCode, array $headers, string $body)
     {
-        $this->response = $response;
+        $this->statusCode = $statusCode;
+        $this->headers = $headers;
+        $this->body = $body;
     }
 
     public function getStatusCode(): int
     {
-        return $this->response->code;
+        return $this->statusCode;
     }
 
     public function getHeaders(): array
     {
-        return $this->response->headers;
+        return $this->headers;
     }
 
     public function getBody(): string
     {
-        // Httpful may return different body types; we normalize to string.
-        if (is_string($this->response->body)) {
-            return $this->response->body;
-        }
-
-        if ($this->response->raw_body !== null) {
-            return (string)$this->response->raw_body;
-        }
-
-        return (string)$this->response->body;
+        return $this->body;
     }
 }
 
