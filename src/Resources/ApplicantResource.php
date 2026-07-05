@@ -208,8 +208,8 @@ class ApplicantResource extends BaseResource
         }
         
         // Validate Category
-        if (!empty($applicant['Category']) && !in_array($applicant['Category'], ['A', 'B', 'C'])) {
-            $errors[] = "Invalid Category for applicant at index $index. Must be 'A', 'B', or 'C'";
+        if (!empty($applicant['Category']) && !in_array($applicant['Category'], ['A', 'B', 'C', 'D', 'F', 'R'])) {
+            $errors[] = "Invalid Category for applicant at index $index. Must be one of 'A', 'B', 'C', 'D', 'F', 'R'";
         }
         
         // Validate Other F4 index numbers if provided
@@ -373,8 +373,8 @@ class ApplicantResource extends BaseResource
         }
         
         // Validate Category
-        if (!empty($applicant['Category']) && !in_array($applicant['Category'], ['A', 'B', 'C'])) {
-            $errors[] = "Invalid Category for applicant at index $index. Must be 'A', 'B', or 'C'";
+        if (!empty($applicant['Category']) && !in_array($applicant['Category'], ['A', 'B', 'C', 'D', 'F', 'R'])) {
+            $errors[] = "Invalid Category for applicant at index $index. Must be one of 'A', 'B', 'C', 'D', 'F', 'R'";
         }
         
         // Validate SelectedProgrammes (comma-separated programme codes)
@@ -473,7 +473,7 @@ class ApplicantResource extends BaseResource
      * @param array $applicantData Updated applicant data
      * @return array
      */
-    public function resubmit(array $applicantData): array
+    public function resubmitApplicantDetails(array $applicantData): array
     {
         // Validate applicant data
         $errors = ValidationHelper::validateApplicantData($applicantData);
@@ -517,7 +517,7 @@ class ApplicantResource extends BaseResource
             'programme_code' => $programmeCode
         ];
         
-        return $this->post('/applicants/getAdmitted', $requestData);
+        return $this->post('/admission/getAdmitted', $requestData);
     }
     
     /**
@@ -596,7 +596,23 @@ class ApplicantResource extends BaseResource
             'students' => $students
         ]);
     }
-    
+
+    /**
+     * Submit enrolled/registered students for postgraduate programmes
+     *
+     * Usage Context: Postgraduate admission
+     * Description: Submit the list of enrolled/registered postgraduate students to TCU
+     *
+     * @param array $students Array of enrolled postgraduate students
+     * @return array
+     */
+    public function submitEnrolledPostgraduateStudents(array $students): array
+    {
+        return $this->post('/applicants/submitEnrolledPostgraduateStudents', [
+            'students' => $students
+        ]);
+    }
+
     /**
      * Submit graduates
      * 

@@ -90,7 +90,7 @@ class DashboardResource extends BaseResource
             'f4indexno' => $f4indexno
         ];
         
-        return $this->post('/dashboard/requestConfirmationCode', $requestData);
+        return $this->post('/admission/requestConfirmationCode', $requestData);
     }
     
     /**
@@ -123,7 +123,7 @@ class DashboardResource extends BaseResource
             'reason' => $reason
         ];
         
-        return $this->post('/dashboard/reject', $requestData);
+        return $this->post('/admission/reject', $requestData);
     }
     
     /**

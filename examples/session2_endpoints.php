@@ -74,7 +74,7 @@ try {
         
         echo "Updated Applicant Data: " . json_encode($updatedApplicantData, JSON_PRETTY_PRINT) . "\n";
         
-        $resubmitResponse = $client->applicants()->resubmit($updatedApplicantData);
+        $resubmitResponse = $client->applicants()->resubmitApplicantDetails($updatedApplicantData);
         echo "Response: " . json_encode($resubmitResponse, JSON_PRETTY_PRINT) . "\n\n";
         
         // Resubmit with updated contact information
@@ -94,7 +94,7 @@ try {
         
         echo "Contact Update Data: " . json_encode($contactUpdateData, JSON_PRETTY_PRINT) . "\n";
         
-        $contactUpdateResponse = $client->applicants()->resubmit($contactUpdateData);
+        $contactUpdateResponse = $client->applicants()->resubmitApplicantDetails($contactUpdateData);
         echo "Response: " . json_encode($contactUpdateResponse, JSON_PRETTY_PRINT) . "\n\n";
         
     } catch (ValidationException $e) {
@@ -314,7 +314,7 @@ try {
     // Example 1: Missing F4 index number in resubmit
     try {
         echo "Testing missing F4 index number in resubmit...\n";
-        $client->applicants()->resubmit([
+        $client->applicants()->resubmitApplicantDetails([
             'firstname' => 'John',
             'surname' => 'Doe'
             // Missing f4indexno

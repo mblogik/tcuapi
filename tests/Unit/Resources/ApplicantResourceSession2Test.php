@@ -85,7 +85,7 @@ class ApplicantResourceSession2Test extends TestCase
             )
             ->willReturn($expectedResponse);
         
-        $result = $this->resource->resubmit($applicantData);
+        $result = $this->resource->resubmitApplicantDetails($applicantData);
         
         $this->assertEquals($expectedResponse, $result);
     }
@@ -105,7 +105,7 @@ class ApplicantResourceSession2Test extends TestCase
         $this->expectException(ValidationException::class);
         $this->expectExceptionMessage('F4 index number is required for resubmission');
         
-        $this->resource->resubmit($applicantData);
+        $this->resource->resubmitApplicantDetails($applicantData);
     }
     
     /**
@@ -125,7 +125,7 @@ class ApplicantResourceSession2Test extends TestCase
         $this->expectException(ValidationException::class);
         $this->expectExceptionMessage('Invalid email format');
         
-        $this->resource->resubmit($applicantData);
+        $this->resource->resubmitApplicantDetails($applicantData);
     }
     
     /**
@@ -145,7 +145,7 @@ class ApplicantResourceSession2Test extends TestCase
         $this->expectException(ValidationException::class);
         $this->expectExceptionMessage('Invalid phone number format');
         
-        $this->resource->resubmit($applicantData);
+        $this->resource->resubmitApplicantDetails($applicantData);
     }
     
     /**
@@ -307,7 +307,7 @@ class ApplicantResourceSession2Test extends TestCase
             ->method('makeRequest')
             ->willReturn($expectedResponse);
         
-        $result = $this->resource->resubmit($applicantData);
+        $result = $this->resource->resubmitApplicantDetails($applicantData);
         
         $this->assertIsArray($result);
         $this->assertEquals(200, $result['status_code']);
