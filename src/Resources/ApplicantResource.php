@@ -340,7 +340,199 @@ class ApplicantResource extends BaseResource
         
         return $this->client->makeRequest('/applicants/resubmit', $requestParameters);
     }
-    
+
+    /**
+     * Submit a SELECTED (admitted) applicant's programme choices (3.3).
+     *
+     * The applicant has been admitted to a programme, so <ProgrammeAdmitted>
+     * carries that programme code. Posted to /applicants/submitProgramme.
+     *
+     * @param array $applicantData Single applicant. Requires ProgrammeAdmitted;
+     *                             Category is derived from CertType when supplied.
+     * @return array
+     */
+    public function submitSelectedApplicant(array $applicantData): array
+    {
+        return $this->submitApplicantSelection(
+            $applicantData,
+            selected: true,
+            endpoint: '/applicants/submitProgramme',
+            defaultAdmissionStatus: 'provisional admission',
+            defaultReason: 'Qualified',
+        );
+    }
+
+    /**
+     * Submit a NOT-SELECTED applicant (3.3).
+     *
+     * The applicant applied but was not admitted, so <ProgrammeAdmitted> is sent
+     * EMPTY — this is how TCU distinguishes a not-selected applicant. When no
+     * SelectedProgrammes is supplied it defaults to "NOT-PROVIDED". Posted to
+     * /applicants/submitProgramme.
+     *
+     * @param array $applicantData Single applicant. Any ProgrammeAdmitted is ignored.
+     * @return array
+     */
+    public function submitNotSelectedApplicant(array $applicantData): array
+    {
+        return $this->submitApplicantSelection(
+            $applicantData,
+            selected: false,
+            endpoint: '/applicants/submitProgramme',
+            defaultAdmissionStatus: 'provisional',
+            defaultReason: 'Eligible',
+        );
+    }
+
+    /**
+     * Resubmit a SELECTED (admitted) applicant (3.6).
+     *
+     * Same payload as submitSelectedApplicant() but posted to /applicants/resubmit
+     * for corrections after the initial selection submission.
+     *
+     * @param array $applicantData Single applicant. Requires ProgrammeAdmitted.
+     * @return array
+     */
+    public function resubmitSelectedApplicant(array $applicantData): array
+    {
+        return $this->submitApplicantSelection(
+            $applicantData,
+            selected: true,
+            endpoint: '/applicants/resubmit',
+            defaultAdmissionStatus: 'provisional',
+            defaultReason: 'Eligible',
+        );
+    }
+
+    /**
+     * Map a certificate/entry type to the TCU applicant Category code.
+     *
+     * avn -> D (diploma), acsee / acsee-equiv -> A (A-level), rpl -> R,
+     * open -> F (foundation), bachelor -> B. Unknown types default to D.
+     */
+    public static function categoryForCertType(string $certType): string
+    {
+        return match (strtolower(trim($certType))) {
+            'acsee', 'acsee-equiv' => 'A',
+            'bachelor' => 'B',
+            'rpl' => 'R',
+            'open' => 'F',
+            default => 'D',
+        };
+    }
+
+    /**
+     * Shared engine for selected / not-selected / resubmit-selected submissions.
+     *
+     * @param array $applicant
+     * @return array
+     */
+    private function submitApplicantSelection(
+        array $applicant,
+        bool $selected,
+        string $endpoint,
+        string $defaultAdmissionStatus,
+        string $defaultReason,
+    ): array {
+        // Derive Category from CertType when the caller supplies one.
+        if (empty($applicant['Category']) && ! empty($applicant['CertType'])) {
+            $applicant['Category'] = self::categoryForCertType($applicant['CertType']);
+        }
+
+        if ($selected) {
+            if (empty($applicant['ProgrammeAdmitted'])) {
+                throw new ValidationException(
+                    "ProgrammeAdmitted is required when submitting a selected applicant"
+                );
+            }
+        } else {
+            // Not selected: no admitted programme, and courses may be unknown.
+            $applicant['ProgrammeAdmitted'] = '';
+            if (empty($applicant['SelectedProgrammes'])) {
+                $applicant['SelectedProgrammes'] = 'NOT-PROVIDED';
+            }
+        }
+
+        $applicant['AdmissionStatus'] = $applicant['AdmissionStatus'] ?? $defaultAdmissionStatus;
+        $applicant['Reason'] = $applicant['Reason'] ?? $defaultReason;
+
+        $errors = $this->validateSelectionSubmissionData($applicant);
+        if (!empty($errors)) {
+            throw new ValidationException("Applicant selection validation failed", $errors);
+        }
+
+        return $this->client->makeRequest(
+            $endpoint,
+            [$this->prepareSelectionSubmissionData($applicant, $selected)]
+        );
+    }
+
+    /**
+     * Validate a selection submission. Unlike programme-choice validation this
+     * does not require a well-formed SelectedProgrammes list, because a
+     * not-selected applicant may have none.
+     *
+     * @return string[]
+     */
+    private function validateSelectionSubmissionData(array $applicant): array
+    {
+        $errors = [];
+
+        foreach (['f4indexno', 'f6indexno', 'Gender', 'Category'] as $field) {
+            if (empty($applicant[$field])) {
+                $errors[] = "Missing required field '$field'";
+            }
+        }
+
+        if (!empty($applicant['f4indexno']) && !ValidationHelper::validateF4IndexNo($applicant['f4indexno'])) {
+            $errors[] = "Invalid F4 index number format: {$applicant['f4indexno']}";
+        }
+
+        if (!empty($applicant['Gender']) && !in_array($applicant['Gender'], ['M', 'F'])) {
+            $errors[] = "Invalid Gender. Must be 'M' or 'F'";
+        }
+
+        if (!empty($applicant['Category']) && !in_array($applicant['Category'], ['A', 'B', 'C', 'D', 'F', 'R'])) {
+            $errors[] = "Invalid Category. Must be one of 'A', 'B', 'C', 'D', 'F', 'R'";
+        }
+
+        return $errors;
+    }
+
+    /**
+     * Build the RequestParameters for a selection submission. ProgrammeAdmitted
+     * is ALWAYS present — an empty string denotes a not-selected applicant.
+     *
+     * @return array
+     */
+    private function prepareSelectionSubmissionData(array $applicant, bool $selected): array
+    {
+        $requestData = [
+            'f4indexno' => $applicant['f4indexno'],
+            'f6indexno' => $applicant['f6indexno'],
+            'Gender' => $applicant['Gender'],
+            'SelectedProgrammes' => $applicant['SelectedProgrammes'] ?? '',
+            'Category' => $applicant['Category'],
+            'AdmissionStatus' => $applicant['AdmissionStatus'],
+            'ProgrammeAdmitted' => $selected ? (string) ($applicant['ProgrammeAdmitted'] ?? '') : '',
+            'Reason' => $applicant['Reason'],
+        ];
+
+        $optionalFields = [
+            'MobileNumber', 'OtherMobileNumber', 'EmailAddress',
+            'Nationality', 'Impairment', 'DateOfBirth', 'NationalIdNumber',
+            'Otherf4indexno', 'Otherf6indexno',
+        ];
+
+        foreach ($optionalFields as $field) {
+            if (!empty($applicant[$field])) {
+                $requestData[$field] = $applicant[$field];
+            }
+        }
+
+        return $requestData;
+    }
+
     /**
      * Validate programme submission data
      */

@@ -221,8 +221,10 @@ Temporary Items
 ##############################################################################
 # PHPUnit
 .phpunit.result.cache
+.phpunit.cache/
 phpunit.xml
 /tests/coverage/
+/tests/results/
 coverage/
 clover.xml
 coverage.xml
