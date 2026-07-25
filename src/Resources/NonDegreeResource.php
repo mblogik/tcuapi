@@ -24,6 +24,32 @@ use MBLogik\TCUAPIClient\Client\TCUAPIClient;
 use MBLogik\TCUAPIClient\Exceptions\ValidationException;
 use MBLogik\TCUAPIClient\Utils\ValidationHelper;
 
+/**
+ * ============================================================================
+ * NOT PART OF THE TCU API — DO NOT USE IN NEW CODE
+ * ============================================================================
+ *
+ * Every endpoint in this class is fabricated. None of the `/nondegree/*` paths it
+ * posts to exist at api.tcu.go.tz: the "API Specification Documentation for
+ * Integrated Admission System v4.6 (July 2026)" defines exactly 35 methods, all
+ * of them under /applicants/, /admission/ or /dashboard/ (see
+ * MBLogik\TCUAPIClient\Support\EndpointSpec for the authoritative list).
+ *
+ * These methods are also non-functional independently of their URLs: they call
+ * ValidationHelper instance methods (isValidF4IndexNumber(), isValidEmail(),
+ * isValidProgrammeCode(), …) that do not exist. ValidationHelper is an all-static
+ * class using different names (validateF4IndexNo(), validateEmail(),
+ * validateProgrammeCode()), so any call here fails with
+ * `Error: Call to undefined method` before a request is ever built.
+ *
+ * The class is retained only so existing references keep resolving. Use the real
+ * spec-backed equivalents instead:
+ *
+ *   - ApplicantResource::submitAdmittedNonDegree()               (3.25)
+ *   - ApplicantResource::getNonDegreeAdmittedStatus()            (3.26)
+ *
+ * @deprecated Fabricated surface; absent from spec v4.6 (July 2026).
+ */
 class NonDegreeResource extends BaseResource
 {
     private ValidationHelper $validator;

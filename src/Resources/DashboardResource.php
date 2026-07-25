@@ -69,83 +69,95 @@ class DashboardResource extends BaseResource
     
     /**
      * Request confirmation code (3.12)
-     * 
+     *
      * Usage Context: Undergraduate admission
-     * Description: An applicant that had multiple admission can request confirmation code 
+     * Description: An applicant that had multiple admission can request confirmation code
      * via the respective HLI online system, and the same shall be passed on to TCU
-     * 
-     * @param string $f4indexno Form four index number
+     *
+     * The endpoint lives on the admission resource in spec v4.6; this method is
+     * kept as a convenience alias and simply forwards there so both call sites
+     * build the same, spec-correct payload.
+     *
+     * @param string $f4indexno    Form four index number
+     * @param string $mobileNumber Applicant's mobile number (mandatory per 3.12)
+     * @param string $emailAddress Applicant's email address (mandatory per 3.12)
      * @return array
      */
-    public function requestConfirmationCode(string $f4indexno): array
-    {
-        // Validate F4 index number
+    public function requestConfirmationCode(
+        string $f4indexno,
+        string $mobileNumber,
+        string $emailAddress
+    ): array {
         if (!ValidationHelper::validateF4IndexNo($f4indexno)) {
             throw new ValidationException("Invalid F4 Index Number format");
         }
-        
-        // Prepare request data
-        $requestData = [
-            'operation' => 'requestConfirmationCode',
-            'f4indexno' => $f4indexno
-        ];
-        
-        return $this->post('/admission/requestConfirmationCode', $requestData);
+
+        return $this->client->admissions()
+            ->requestConfirmationCode($f4indexno, $mobileNumber, $emailAddress);
     }
-    
+
     /**
      * Cancel/Reject admission (3.13)
-     * 
+     *
      * Usage Context: Undergraduate admission
-     * Description: An applicant that had been admitted can cancel his admission 
+     * Description: An applicant that had been admitted can cancel his admission
      * via the respective HLI online system, and the same shall be passed on to TCU
-     * 
+     *
      * @param string $f4indexno Form four index number
-     * @param string $reason Reason for cancellation/rejection
+     * @param string $reason    Kept for local audit logging; TCU defines no
+     *                          reason field on 3.13, so it is not transmitted.
      * @return array
      */
-    public function reject(string $f4indexno, string $reason): array
+    public function reject(string $f4indexno, string $reason = ''): array
     {
-        // Validate F4 index number
         if (!ValidationHelper::validateF4IndexNo($f4indexno)) {
             throw new ValidationException("Invalid F4 Index Number format");
         }
-        
-        // Validate reason
-        if (empty($reason)) {
-            throw new ValidationException("Rejection reason is required");
-        }
-        
-        // Prepare request data
-        $requestData = [
-            'operation' => 'rejectAdmission',
-            'f4indexno' => $f4indexno,
-            'reason' => $reason
-        ];
-        
-        return $this->post('/admission/reject', $requestData);
+
+        return $this->client->admissions()->reject($f4indexno, $reason);
     }
-    
+
     /**
-     * Get dashboard statistics
-     * 
+     * ------------------------------------------------------------------------
+     * NOT PART OF THE TCU API — DO NOT USE IN NEW CODE
+     * ------------------------------------------------------------------------
+     *
+     * `/dashboard/getStats` does not exist. The Integrated Admission System
+     * exposes exactly ONE dashboard endpoint, `/dashboard/populate` (spec 3.7),
+     * and it is write-only: HEIs push application counts up to TCU, they do not
+     * read statistics back down. Calling this will hit a 404 at api.tcu.go.tz.
+     *
+     * Retained only so existing call sites keep compiling. Build the numbers you
+     * need from your own institutional data instead.
+     *
+     * @deprecated Fabricated endpoint; absent from spec v4.6 (July 2026).
+     *
      * @param string|null $programmeCode Optional programme code filter
      * @return array
      */
     public function getStats(?string $programmeCode = null): array
     {
         $data = [];
-        
+
         if ($programmeCode) {
             $data['programme_code'] = $programmeCode;
         }
-        
+
         return $this->post('/dashboard/getStats', $data);
     }
-    
+
     /**
-     * Get admission summary for dashboard
-     * 
+     * ------------------------------------------------------------------------
+     * NOT PART OF THE TCU API — DO NOT USE IN NEW CODE
+     * ------------------------------------------------------------------------
+     *
+     * `/dashboard/getAdmissionSummary` does not exist; neither does an
+     * `academic_year` request field anywhere in the specification. For a real
+     * per-programme admitted list use AdmissionResource::getAdmitted() (3.8), or
+     * AdmissionResource::getProgrammes() (3.9) for the programme roll-up.
+     *
+     * @deprecated Fabricated endpoint; absent from spec v4.6 (July 2026).
+     *
      * @param string $academicYear
      * @param string|null $programmeCode Optional programme filter
      * @return array
@@ -155,17 +167,26 @@ class DashboardResource extends BaseResource
         $data = [
             'academic_year' => $academicYear
         ];
-        
+
         if ($programmeCode) {
             $data['programme_code'] = $programmeCode;
         }
-        
+
         return $this->post('/dashboard/getAdmissionSummary', $data);
     }
-    
+
     /**
-     * Get enrollment statistics
-     * 
+     * ------------------------------------------------------------------------
+     * NOT PART OF THE TCU API — DO NOT USE IN NEW CODE
+     * ------------------------------------------------------------------------
+     *
+     * `/dashboard/getEnrollmentStats` does not exist. Enrolment flows one way
+     * only: push via ApplicantResource::submitEnrolledStudents() (3.17) and
+     * submitEnrolledPostgraduateStudents() (3.32). TCU publishes no enrolment
+     * statistics endpoint.
+     *
+     * @deprecated Fabricated endpoint; absent from spec v4.6 (July 2026).
+     *
      * @param string $programmeCode
      * @param string|null $academicYear
      * @return array
@@ -175,11 +196,11 @@ class DashboardResource extends BaseResource
         $data = [
             'programme_code' => $programmeCode
         ];
-        
+
         if ($academicYear) {
             $data['academic_year'] = $academicYear;
         }
-        
+
         return $this->post('/dashboard/getEnrollmentStats', $data);
     }
 }

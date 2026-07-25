@@ -282,47 +282,85 @@ class TCUAPIClient
         $sessionToken = $xml->createElement('SessionToken', $this->config->getSecurityToken());
         $usernameToken->appendChild($sessionToken);
 
-        // Check if we have multiple RequestParameters blocks (for endpoints like add)
-        if (is_array($requestParameters) && isset($requestParameters[0]) && is_array($requestParameters[0])) {
-            // Multiple RequestParameters blocks
+        // A list of arrays means one <RequestParameters> block per record (bulk
+        // submissions); anything else is a single block.
+        if (isset($requestParameters[0]) && is_array($requestParameters[0])) {
             foreach ($requestParameters as $parameterBlock) {
-                $requestParams = $xml->createElement('RequestParameters');
-                $request->appendChild($requestParams);
-
-                foreach ($parameterBlock as $key => $value) {
-                    if (is_array($value)) {
-                        // Handle multiple values (like multiple f4indexno in checkStatus)
-                        foreach ($value as $item) {
-                            $param = $xml->createElement($key, htmlspecialchars($item));
-                            $requestParams->appendChild($param);
-                        }
-                    } else {
-                        $param = $xml->createElement($key, htmlspecialchars($value));
-                        $requestParams->appendChild($param);
-                    }
-                }
+                $this->appendParameterBlock($xml, $request, $parameterBlock);
             }
         } else {
-            // Single RequestParameters block
-            $requestParams = $xml->createElement('RequestParameters');
-            $request->appendChild($requestParams);
-
-            // Add request parameters
-            foreach ($requestParameters as $key => $value) {
-                if (is_array($value)) {
-                    // Handle multiple values (like multiple f4indexno in checkStatus)
-                    foreach ($value as $item) {
-                        $param = $xml->createElement($key, htmlspecialchars($item));
-                        $requestParams->appendChild($param);
-                    }
-                } else {
-                    $param = $xml->createElement($key, htmlspecialchars($value));
-                    $requestParams->appendChild($param);
-                }
-            }
+            $this->appendParameterBlock($xml, $request, $requestParameters);
         }
 
         return $xml->saveXML();
+    }
+
+    /**
+     * Append one <RequestParameters> block built from a flat field map.
+     *
+     * @param  array<string, mixed>  $parameters
+     */
+    private function appendParameterBlock(\DOMDocument $xml, \DOMElement $request, array $parameters): void
+    {
+        $requestParams = $xml->createElement('RequestParameters');
+        $request->appendChild($requestParams);
+
+        foreach ($parameters as $key => $value) {
+            if (is_array($value)) {
+                // Repeated scalar values share one element name (for example
+                // several <f4indexno> in a checkStatus call).
+                foreach ($value as $item) {
+                    $requestParams->appendChild(
+                        $xml->createElement((string) $key, $this->toXmlText($item, (string) $key))
+                    );
+                }
+
+                continue;
+            }
+
+            $requestParams->appendChild(
+                $xml->createElement((string) $key, $this->toXmlText($value, (string) $key))
+            );
+        }
+    }
+
+    /**
+     * Cast a field value to escaped XML text.
+     *
+     * TCU request parameters are flat scalars. A nested array here means the
+     * caller wrapped its records in a collection element instead of passing a
+     * list of blocks — previously that surfaced as an opaque
+     * `htmlspecialchars(): Argument #1 must be of type string, array given`
+     * TypeError from deep inside the XML builder.
+     */
+    private function toXmlText(mixed $value, string $field): string
+    {
+        if (is_array($value)) {
+            throw new TCUAPIException(sprintf(
+                "Request parameter '%s' must be a scalar; got an array. Bulk endpoints "
+                . 'take a list of records (one <RequestParameters> block each), not a '
+                . 'single wrapper element containing them.',
+                $field
+            ));
+        }
+
+        if (is_bool($value)) {
+            return $value ? 'true' : 'false';
+        }
+
+        if ($value === null) {
+            return '';
+        }
+
+        if (is_object($value) && ! method_exists($value, '__toString')) {
+            throw new TCUAPIException(sprintf(
+                "Request parameter '%s' must be a scalar; got %s.",
+                $field,
+                get_class($value)
+            ));
+        }
+
+        return htmlspecialchars((string) $value);
     }
 
     /**

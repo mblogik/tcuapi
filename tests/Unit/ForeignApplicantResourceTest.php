@@ -383,7 +383,7 @@ class ForeignApplicantResourceTest extends TestCase
     /**
      * Data provider for passport number validation tests
      */
-    public function passportNumberProvider(): array
+    public static function passportNumberProvider(): array
     {
         return [
             // Valid passport numbers
@@ -438,7 +438,7 @@ class ForeignApplicantResourceTest extends TestCase
     /**
      * Data provider for nationality code validation tests
      */
-    public function nationalityCodeProvider(): array
+    public static function nationalityCodeProvider(): array
     {
         return [
             // Valid ISO codes

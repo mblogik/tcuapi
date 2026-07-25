@@ -1,5 +1,81 @@
 # Changelog
 
+## 3.0.0 — Alignment with spec v4.6 (July 2026)
+
+Brings the client in line with "API Specification Documentation for Integrated
+Admission System v4.6 (July 2026)". Several changes are breaking, but every one
+of them replaces behaviour that could not have worked against the live API.
+
+### Added
+- `ApplicantResource::submitPostgraduateTransfers()` — spec 3.30, new in v4.6.
+- `ApplicantResource::getPostgraduateTransferStatus()` — spec 3.31, new in v4.6.
+- `Support\EndpointSpec` — machine-readable transcription of all 35 endpoints
+  with their mandatory and optional request fields. Every request is now checked
+  against it before being sent, so a missing field fails locally with its name
+  instead of costing a round-trip for a `211 MANDATORY PARAMETERS` reply.
+- `tests/Integration/SpecConformanceTest` — asserts the XML that actually leaves
+  the client, and that all 35 endpoints are reachable through a client method.
+
+### Fixed
+- **Every bulk submission raised `TypeError: htmlspecialchars(): Argument #1
+  must be of type string, array given`.** Fourteen methods wrapped their record
+  list in a collection element (`['students' => [...]]`) instead of emitting one
+  `<RequestParameters>` block per record. No bulk submit could complete.
+- The download-by-programme endpoints sent `<programme_code>`; the spec defines
+  `<ProgrammeCode>`.
+- Several endpoints sent an `<operation>` element that appears nowhere in the
+  specification. Removed.
+- `TransferResource::getInternalTransferStatus()` and
+  `getInterInstitutionalTransferStatus()` posted to `/transfers/*`, a path
+  prefix that does not exist. They now use `/applicants/*` per 3.20 and 3.21.
+- `ApplicantResource::add()`, `submitProgrammeChoices()` and `resubmit()` decided
+  "one record or many" by testing for an `f4indexno` key, so a single record that
+  omitted it was walked as if it were a list. They now use `array_is_list()`.
+- A nested array in a request parameter now raises an explanatory
+  `TCUAPIException` instead of a `TypeError` from inside the XML builder.
+- The test suite could not run at all: `composer.json` declared no `autoload-dev`,
+  so `Tests\TestCase` never autoloaded and PHPUnit aborted before executing a
+  single test. Two data providers were also non-static (a PHPUnit 10+ error).
+
+### Changed (breaking)
+- `AdmissionResource::requestConfirmationCode()` now takes
+  `(string $f4indexno, string $mobileNumber, string $emailAddress)`. Spec 3.12
+  makes all three mandatory — TCU sends the code by both SMS and email.
+- `AdmissionResource::restoreCancelledAdmission()` now takes
+  `(string $f4indexno, string $programmeCode)`. It previously sent a free-text
+  reason where the spec expects the programme code.
+- `AdmissionResource::reject()` still accepts a `$reason` for local logging but
+  no longer transmits it; spec 3.13 defines only `f4indexno`.
+- `TransferResource::submitSingleInternalTransfer()` and
+  `submitSingleInterInstitutionalTransfer()` now take the spec's six fields
+  (`f4indexno`, `f6indexno`, `FirstName`, `Gender`, previous and current
+  programme codes) instead of invented `from_*`/`to_*`/`reason` fields.
+- `DashboardResource::requestConfirmationCode()` / `reject()` forward to
+  `AdmissionResource` so both paths build the same payload.
+
+### Deprecated
+The following are fabricated: their URLs do not exist at `api.tcu.go.tz`, and
+they call `ValidationHelper` instance methods that were never defined, so they
+raise `Error: Call to undefined method` before a request is built. They are
+retained so existing references keep resolving, and each now carries a
+class-level note naming its real replacement.
+
+- `PostgraduateResource`, `ForeignApplicantResource`, `StaffResource`,
+  `NonDegreeResource`, `GraduateResource`, `EnrollmentResource`,
+  `VerificationResource`
+- `DashboardResource::getStats()`, `getAdmissionSummary()`, `getEnrollmentStats()`
+- `TransferResource::cancelTransfer()`, `getTransferHistory()`
+
+### Known issues
+- `Xml\RequestBuilder` builds a SOAP envelope that TCU does not accept. It is
+  unused — `TCUAPIClient::generateXMLRequest()` builds the real payload — and is
+  left untouched pending removal.
+- Sections 3 and 4 of the source specification disagree on the URLs for 3.12 and
+  3.13 (`/admission/*` vs `/dashboard/*`). This client follows Section 3, which
+  is the one carrying full request/response detail. Confirm with TCU
+  (es@tcu.go.tz / ict@tcu.go.tz) before relying on either.
+# Changelog
+
 All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),

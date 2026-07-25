@@ -163,7 +163,7 @@ class TransferResourceSession3Test extends TestCase
         ];
         
         $this->expectException(ValidationException::class);
-        $this->expectExceptionMessage('Source and target programmes cannot be the same');
+        $this->expectExceptionMessage('Previous and current programmes cannot be the same');
         
         $this->resource->submitInternalTransfers($transferData);
     }
@@ -255,7 +255,7 @@ class TransferResourceSession3Test extends TestCase
         ];
         
         $this->expectException(ValidationException::class);
-        $this->expectExceptionMessage('Source and target institutions cannot be the same');
+        $this->expectExceptionMessage('Previous and current programmes cannot be the same');
         
         $this->resource->submitInterInstitutionalTransfers($transferData);
     }
@@ -316,13 +316,15 @@ class TransferResourceSession3Test extends TestCase
     public function testSubmitSingleInternalTransferWithInvalidF4IndexNumber(): void
     {
         $this->expectException(ValidationException::class);
-        $this->expectExceptionMessage('Invalid F4 Index Number format');
+        $this->expectExceptionMessage('Transfer validation failed');
         
         $this->resource->submitSingleInternalTransfer(
             'invalid_f4',
+            'S0123/0001/2025',
+            'Asha',
+            'F',
             'PROG001',
-            'PROG002',
-            'Transfer reason'
+            'PROG002'
         );
     }
     
@@ -332,13 +334,15 @@ class TransferResourceSession3Test extends TestCase
     public function testSubmitSingleInternalTransferWithSameSourceAndTargetProgramme(): void
     {
         $this->expectException(ValidationException::class);
-        $this->expectExceptionMessage('Source and target programmes cannot be the same');
+        $this->expectExceptionMessage('Previous and current programmes cannot be the same');
         
         $this->resource->submitSingleInternalTransfer(
             'S0123456789',
+            'S0123/0001/2025',
+            'Asha',
+            'F',
             'PROG001',
-            'PROG001',
-            'Transfer reason'
+            'PROG001'
         );
     }
     
@@ -404,15 +408,15 @@ class TransferResourceSession3Test extends TestCase
     public function testSubmitSingleInterInstitutionalTransferWithSameSourceAndTargetInstitution(): void
     {
         $this->expectException(ValidationException::class);
-        $this->expectExceptionMessage('Source and target institutions cannot be the same');
+        $this->expectExceptionMessage('Previous and current programmes cannot be the same');
         
         $this->resource->submitSingleInterInstitutionalTransfer(
             'S0123456789',
-            'INST001',
-            'INST001',
+            'S0123/0001/2025',
+            'Asha',
+            'F',
             'PROG001',
-            'PROG002',
-            'Transfer reason'
+            'PROG001'
         );
     }
     
@@ -451,10 +455,9 @@ class TransferResourceSession3Test extends TestCase
         $this->mockClient->expects($this->once())
             ->method('makeRequest')
             ->with(
-                '/transfers/getInternalStatus',
+                '/applicants/getInternalTransferStatus',
                 [
-                    'operation' => 'getInternalTransferStatus',
-                    'programme_code' => $programmeCode
+                    'ProgrammeCode' => $programmeCode
                 ],
                 'POST'
             )
@@ -500,10 +503,9 @@ class TransferResourceSession3Test extends TestCase
         $this->mockClient->expects($this->once())
             ->method('makeRequest')
             ->with(
-                '/transfers/getInterInstitutionalStatus',
+                '/applicants/getInterInstitutionalTransferStatus',
                 [
-                    'operation' => 'getInterInstitutionalTransferStatus',
-                    'programme_code' => $programmeCode
+                    'ProgrammeCode' => $programmeCode
                 ],
                 'POST'
             )

@@ -8,6 +8,11 @@
             "MBLogik\\TCUAPIClient\\": "src/"
         }
     },
+    "autoload-dev": {
+        "psr-4": {
+            "MBLogik\\TCUAPIClient\\Tests\\": "tests/"
+        }
+    },
     "authors": [
         {
             "name": "64kbit",

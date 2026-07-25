@@ -77,7 +77,7 @@ class DashboardResourceSession3Test extends TestCase
             )
             ->willReturn($expectedResponse);
         
-        $result = $this->resource->requestConfirmationCode($f4indexno);
+        $result = $this->resource->requestConfirmationCode($f4indexno, '0712345678', 'applicant@example.ac.tz');
         
         $this->assertEquals($expectedResponse, $result);
     }
@@ -90,7 +90,7 @@ class DashboardResourceSession3Test extends TestCase
         $this->expectException(ValidationException::class);
         $this->expectExceptionMessage('Invalid F4 Index Number format');
         
-        $this->resource->requestConfirmationCode('invalid_f4');
+        $this->resource->requestConfirmationCode('invalid_f4', '0712345678', 'applicant@example.ac.tz');
     }
     
     /**
@@ -101,7 +101,7 @@ class DashboardResourceSession3Test extends TestCase
         $this->expectException(ValidationException::class);
         $this->expectExceptionMessage('Invalid F4 Index Number format');
         
-        $this->resource->requestConfirmationCode('');
+        $this->resource->requestConfirmationCode('', '0712345678', 'applicant@example.ac.tz');
     }
     
     /**
@@ -140,7 +140,7 @@ class DashboardResourceSession3Test extends TestCase
             ->method('makeRequest')
             ->willReturn($expectedResponse);
         
-        $result = $this->resource->requestConfirmationCode($f4indexno);
+        $result = $this->resource->requestConfirmationCode($f4indexno, '0712345678', 'applicant@example.ac.tz');
         
         $this->assertIsArray($result);
         $this->assertEquals(200, $result['status_code']);
@@ -169,7 +169,7 @@ class DashboardResourceSession3Test extends TestCase
             ->method('makeRequest')
             ->willReturn($expectedResponse);
         
-        $result = $this->resource->requestConfirmationCode($f4indexno);
+        $result = $this->resource->requestConfirmationCode($f4indexno, '0712345678', 'applicant@example.ac.tz');
         
         $this->assertEquals($expectedResponse, $result);
         $this->assertEquals(429, $result['status_code']);
@@ -380,7 +380,7 @@ class DashboardResourceSession3Test extends TestCase
             )
             ->willReturn($expectedResponse);
         
-        $result = $this->resource->requestConfirmationCode($f4indexno);
+        $result = $this->resource->requestConfirmationCode($f4indexno, '0712345678', 'applicant@example.ac.tz');
         
         $this->assertEquals($expectedResponse, $result);
     }

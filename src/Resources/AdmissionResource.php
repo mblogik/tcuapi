@@ -200,110 +200,118 @@ class AdmissionResource extends BaseResource
      */
     public function getProgrammes(): array
     {
-        // Prepare request data
-        $requestData = [
-            'operation' => 'getProgrammesWithAdmitted'
-        ];
-        
-        return $this->post('/admission/getProgrammes', $requestData);
+        // 3.9 carries no request payload — the UsernameToken header is the
+        // whole request. Earlier revisions sent a bogus <operation> element
+        // that appears nowhere in the specification.
+        return $this->post('/admission/getProgrammes', []);
     }
-    
+
     /**
-     * Get applicants' admission status
-     * 
+     * Get applicants' admission status (3.10)
+     *
      * @param string $programmeCode
      * @return array
      */
     public function getStatus(string $programmeCode): array
     {
-        return $this->post('/applicants/getStatus', [
-            'programme_code' => $programmeCode
+        return $this->postRecord('/applicants/getStatus', [
+            'ProgrammeCode' => $programmeCode
         ]);
     }
-    
+
     /**
-     * Get a list of confirmed applicants
-     * 
+     * Get a list of confirmed applicants (3.11)
+     *
      * @param string $programmeCode
      * @return array
      */
     public function getConfirmed(string $programmeCode): array
     {
-        return $this->post('/applicants/getConfirmed', [
-            'programme_code' => $programmeCode
+        return $this->postRecord('/applicants/getConfirmed', [
+            'ProgrammeCode' => $programmeCode
         ]);
     }
-    
+
     /**
-     * Request confirmation code for multiple admission students
-     * 
-     * @param string $formFourIndexNumber
+     * Request confirmation code for a multiple-admission applicant (3.12)
+     *
+     * TCU delivers the code to the applicant over both channels, so the spec
+     * makes MobileNumber and EmailAddress mandatory alongside the index number
+     * (see response codes 222/223). Earlier revisions sent only a
+     * <form_four_index_number> element, which is not a field TCU defines.
+     *
+     * @param string $f4indexno    Form four index number
+     * @param string $mobileNumber Applicant's mobile number
+     * @param string $emailAddress Applicant's email address
      * @return array
      */
-    public function requestConfirmationCode(string $formFourIndexNumber): array
-    {
-        return $this->post('/admission/requestConfirmationCode', [
-            'form_four_index_number' => $formFourIndexNumber
+    public function requestConfirmationCode(
+        string $f4indexno,
+        string $mobileNumber,
+        string $emailAddress
+    ): array {
+        return $this->postRecord('/admission/requestConfirmationCode', [
+            'f4indexno' => $f4indexno,
+            'MobileNumber' => $mobileNumber,
+            'EmailAddress' => $emailAddress,
         ]);
     }
-    
+
     /**
-     * Cancel/Reject admission
-     * 
-     * @param string $formFourIndexNumber
-     * @param string $reason
+     * Cancel/Reject admission (3.13)
+     *
+     * @param string $f4indexno Form four index number
+     * @param string $reason    Retained for backward compatibility and local
+     *                          audit logging only. TCU defines no reason field
+     *                          on this endpoint, so it is deliberately NOT sent.
      * @return array
      */
-    public function reject(string $formFourIndexNumber, string $reason = ''): array
+    public function reject(string $f4indexno, string $reason = ''): array
     {
-        $data = [
-            'form_four_index_number' => $formFourIndexNumber,
-            'reason' => $reason
-        ];
-        
-        return $this->post('/admission/reject', $data);
+        return $this->postRecord('/admission/reject', [
+            'f4indexno' => $f4indexno,
+        ]);
     }
-    
+
     /**
-     * Submit internal transfers
-     * 
-     * @param array $transfers Array of internal transfer data
+     * Submit internal transfers (3.14)
+     *
+     * @param list<array<string, mixed>> $transfers Array of internal transfer data
      * @return array
      */
     public function submitInternalTransfers(array $transfers): array
     {
-        return $this->post('/admission/submitInternalTransfers', [
-            'transfers' => $transfers
-        ]);
+        return $this->postRecords('/admission/submitInternalTransfers', $transfers);
     }
-    
+
     /**
-     * Submit inter-institutional transfers
-     * 
-     * @param array $transfers Array of inter-institutional transfer data
+     * Submit inter-institutional transfers (3.15)
+     *
+     * @param list<array<string, mixed>> $transfers Array of inter-institutional transfer data
      * @return array
      */
     public function submitInterInstitutionalTransfers(array $transfers): array
     {
-        return $this->post('/admission/submitInterInstitutionalTransfers', [
-            'transfers' => $transfers
-        ]);
+        return $this->postRecords('/admission/submitInterInstitutionalTransfers', $transfers);
     }
-    
+
     /**
-     * Restore cancelled admission
-     * 
-     * @param string $formFourIndexNumber
-     * @param string $reason
+     * Restore a cancelled admission (3.22)
+     *
+     * The spec pairs the index number with the programme the admission is being
+     * restored into — TCU answers 228 NOT CANCELLED ADMISSION HERE when the
+     * applicant has no cancelled admission in that specific programme. Earlier
+     * revisions sent a free-text <reason> in the programme's place.
+     *
+     * @param string $f4indexno     Form four index number
+     * @param string $programmeCode Programme code per the Undergraduate Admissions Guidebook
      * @return array
      */
-    public function restoreCancelledAdmission(string $formFourIndexNumber, string $reason = ''): array
+    public function restoreCancelledAdmission(string $f4indexno, string $programmeCode): array
     {
-        $data = [
-            'form_four_index_number' => $formFourIndexNumber,
-            'reason' => $reason
-        ];
-        
-        return $this->post('/admission/restoreCancelledAdmission', $data);
+        return $this->postRecord('/admission/restoreCancelledAdmission', [
+            'f4indexno' => $f4indexno,
+            'ProgrammeCode' => $programmeCode,
+        ]);
     }
 }

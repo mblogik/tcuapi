@@ -37,6 +37,28 @@ use MBLogik\TCUAPIClient\Models\Response\SubmitProgrammeTcuResponse;
 
 class ApplicantResource extends BaseResource
 {
+
+    /**
+     * Accept either one applicant record or a list of them.
+     *
+     * A list (sequential integer keys) is passed through; anything else is
+     * treated as a single record and wrapped. Keying the decision off the
+     * presence of `f4indexno` — as earlier revisions did — meant a single
+     * record that simply omitted that field was mistaken for a list, and each
+     * of its string values was then handed to the per-record validator as if
+     * it were an applicant.
+     *
+     * @param  array<mixed>  $applicantData
+     * @return list<array<string, mixed>>
+     */
+    private static function normaliseApplicantList(array $applicantData): array
+    {
+        if ($applicantData === []) {
+            return [];
+        }
+
+        return array_is_list($applicantData) ? array_values($applicantData) : [$applicantData];
+    }
     /**
      * Check applicant status in TCU database (3.1)
      * 
@@ -147,14 +169,7 @@ class ApplicantResource extends BaseResource
      */
     public function add($applicantData): array
     {
-        // Handle both single applicant and multiple applicants
-        if (isset($applicantData['f4indexno'])) {
-            // Single applicant data
-            $applicants = [$applicantData];
-        } else {
-            // Multiple applicants data
-            $applicants = $applicantData;
-        }
+        $applicants = self::normaliseApplicantList($applicantData);
         
         // Validate all applicants
         $errors = [];
@@ -271,14 +286,7 @@ class ApplicantResource extends BaseResource
      */
     public function submitProgrammeChoices($applicantData): array
     {
-        // Handle both single applicant and multiple applicants
-        if (isset($applicantData['f4indexno'])) {
-            // Single applicant data
-            $applicants = [$applicantData];
-        } else {
-            // Multiple applicants data
-            $applicants = $applicantData;
-        }
+        $applicants = self::normaliseApplicantList($applicantData);
         
         // Validate all applicants
         $errors = [];
@@ -312,14 +320,7 @@ class ApplicantResource extends BaseResource
      */
     public function resubmit($applicantData): array
     {
-        // Handle both single applicant and multiple applicants
-        if (isset($applicantData['f4indexno'])) {
-            // Single applicant data
-            $applicants = [$applicantData];
-        } else {
-            // Multiple applicants data
-            $applicants = $applicantData;
-        }
+        $applicants = self::normaliseApplicantList($applicantData);
         
         // Validate all applicants using the same validation as submitProgrammeChoices
         $errors = [];
@@ -667,323 +668,301 @@ class ApplicantResource extends BaseResource
      */
     public function resubmitApplicantDetails(array $applicantData): array
     {
-        // Validate applicant data
-        $errors = ValidationHelper::validateApplicantData($applicantData);
-        if (!empty($errors)) {
-            throw new ValidationException("Applicant validation failed", $errors);
-        }
-        
-        // F4 index number is required for resubmission
-        if (empty($applicantData['f4indexno'])) {
-            throw new ValidationException("F4 index number is required for resubmission");
-        }
-        
-        // Prepare request data
-        $requestData = [
-            'operation' => 'resubmitApplicant',
-            'applicant' => $applicantData
-        ];
-        
-        return $this->post('/applicants/resubmit', $requestData);
+        return $this->resubmit($applicantData);
     }
     
+
     /**
      * Get admitted applicants (3.8)
-     * 
+     *
      * Usage Context: Undergraduate admission
      * Description: Download a list of applicants with their admission status
-     * 
+     *
      * @param string $programmeCode Programme code to filter by
      * @return array
      */
     public function getAdmitted(string $programmeCode): array
     {
-        // Validate programme code
-        if (!ValidationHelper::validateProgrammeCode($programmeCode)) {
-            throw new ValidationException("Invalid programme code format");
-        }
-        
-        // Prepare request data
-        $requestData = [
-            'operation' => 'getAdmittedApplicants',
-            'programme_code' => $programmeCode
-        ];
-        
-        return $this->post('/admission/getAdmitted', $requestData);
+        return $this->getByProgrammeCode('/admission/getAdmitted', $programmeCode);
     }
-    
+
     /**
      * Get applicants' admission status (3.10)
-     * 
+     *
      * Usage Context: Undergraduate admission
      * Description: Download a list of applicants with their Undergraduate admission status
-     * 
+     *
      * @param string $programmeCode Programme code to filter by
      * @return array
      */
     public function getStatus(string $programmeCode): array
     {
-        // Validate programme code
-        if (!ValidationHelper::validateProgrammeCode($programmeCode)) {
-            throw new ValidationException("Invalid programme code format");
-        }
-        
-        // Prepare request data
-        $requestData = [
-            'operation' => 'getApplicantStatus',
-            'programme_code' => $programmeCode
-        ];
-        
-        return $this->post('/applicants/getStatus', $requestData);
+        return $this->getByProgrammeCode('/applicants/getStatus', $programmeCode);
     }
-    
+
     /**
      * Get a list of confirmed applicants (3.11)
-     * 
+     *
      * Usage Context: Undergraduate admission
-     * Description: Get a list of confirmed applicants who had multiple admissions 
+     * Description: Get a list of confirmed applicants who had multiple admissions
      * and their confirmation status per programme
-     * 
+     *
      * @param string $programmeCode Programme code to filter by
      * @return array
      */
     public function getConfirmed(string $programmeCode): array
     {
-        // Validate programme code
-        if (!ValidationHelper::validateProgrammeCode($programmeCode)) {
-            throw new ValidationException("Invalid programme code format");
-        }
-        
-        // Prepare request data
-        $requestData = [
-            'operation' => 'getConfirmedApplicants',
-            'programme_code' => $programmeCode
-        ];
-        
-        return $this->post('/applicants/getConfirmed', $requestData);
+        return $this->getByProgrammeCode('/applicants/getConfirmed', $programmeCode);
     }
-    
+
     /**
-     * Get applicant verification status
-     * 
-     * @param string $programmeCode
+     * Get applicants' verification status (3.16)
+     *
+     * @param string $programmeCode Programme code to filter by
      * @return array
      */
     public function getVerificationStatus(string $programmeCode): array
     {
-        return $this->post('/applicants/getApplicantVerificationStatus', [
-            'programme_code' => $programmeCode
-        ]);
+        return $this->getByProgrammeCode('/applicants/getApplicantVerificationStatus', $programmeCode);
     }
-    
+
     /**
-     * Submit enrolled/registered students for undergraduate programmes
-     * 
-     * @param array $students Array of enrolled students
+     * Submit enrolled/registered students for undergraduate programmes (3.17)
+     *
+     * @param list<array<string, mixed>> $students Array of enrolled students
      * @return array
      */
     public function submitEnrolledStudents(array $students): array
     {
-        return $this->post('/applicants/submitEnrolledStudents', [
-            'students' => $students
-        ]);
+        return $this->postRecords('/applicants/submitEnrolledStudents', $students);
     }
 
     /**
-     * Submit enrolled/registered students for postgraduate programmes
+     * Submit enrolled/registered students for postgraduate programmes (3.32)
      *
      * Usage Context: Postgraduate admission
      * Description: Submit the list of enrolled/registered postgraduate students to TCU
      *
-     * @param array $students Array of enrolled postgraduate students
+     * @param list<array<string, mixed>> $students Array of enrolled postgraduate students
      * @return array
      */
     public function submitEnrolledPostgraduateStudents(array $students): array
     {
-        return $this->post('/applicants/submitEnrolledPostgraduateStudents', [
-            'students' => $students
-        ]);
+        return $this->postRecords('/applicants/submitEnrolledPostgraduateStudents', $students);
     }
 
     /**
-     * Submit graduates
-     * 
-     * @param array $graduates Array of graduate data
+     * Submit graduates (3.18)
+     *
+     * @param list<array<string, mixed>> $graduates Array of graduate data
      * @return array
      */
     public function submitGraduates(array $graduates): array
     {
-        return $this->post('/applicants/submitGraduates', [
-            'graduates' => $graduates
-        ]);
+        return $this->postRecords('/applicants/submitGraduates', $graduates);
     }
-    
+
     /**
-     * Submit institution staff
-     * 
-     * @param array $staff Array of staff data
+     * Submit institution staff (3.19)
+     *
+     * @param list<array<string, mixed>> $staff Array of staff data
      * @return array
      */
     public function submitInstitutionStaff(array $staff): array
     {
-        return $this->post('/applicants/submitInstitutionStaff', [
-            'staff' => $staff
-        ]);
+        return $this->postRecords('/applicants/submitInstitutionStaff', $staff);
     }
-    
+
     /**
-     * Get internal transfer status
-     * 
-     * @param string $programmeCode
+     * Get verification status for internally transferred students (3.20)
+     *
+     * @param string $programmeCode Programme code to filter by
      * @return array
      */
     public function getInternalTransferStatus(string $programmeCode): array
     {
-        return $this->post('/applicants/getInternalTransferStatus', [
-            'programme_code' => $programmeCode
-        ]);
+        return $this->getByProgrammeCode('/applicants/getInternalTransferStatus', $programmeCode);
     }
-    
+
     /**
-     * Get inter-institutional transfer status
-     * 
-     * @param string $programmeCode
+     * Get verification status for inter-institutional transferred students (3.21)
+     *
+     * @param string $programmeCode Programme code to filter by
      * @return array
      */
     public function getInterInstitutionalTransferStatus(string $programmeCode): array
     {
-        return $this->post('/applicants/getInterInstitutionalTransferStatus', [
-            'programme_code' => $programmeCode
-        ]);
+        return $this->getByProgrammeCode('/applicants/getInterInstitutionalTransferStatus', $programmeCode);
     }
-    
+
     /**
-     * Submit students dropouts
-     * 
-     * @param array $dropouts Array of dropout data
+     * Submit students' dropouts (3.23)
+     *
+     * @param list<array<string, mixed>> $dropouts Array of dropout data
      * @return array
      */
     public function submitDropouts(array $dropouts): array
     {
-        return $this->post('/applicants/submitStudentsDropOuts', [
-            'dropouts' => $dropouts
-        ]);
+        return $this->postRecords('/applicants/submitStudentsDropOuts', $dropouts);
     }
-    
+
     /**
-     * Submit students who postponed studies
-     * 
-     * @param array $postponedStudents Array of postponed students data
+     * Submit students who postponed studies (3.24)
+     *
+     * @param list<array<string, mixed>> $postponedStudents Array of postponed students data
      * @return array
      */
     public function submitPostponedStudents(array $postponedStudents): array
     {
-        return $this->post('/applicants/submitPostponedStudents', [
-            'postponed_students' => $postponedStudents
-        ]);
+        return $this->postRecords('/applicants/submitPostponedStudents', $postponedStudents);
     }
-    
+
     /**
-     * Submit admitted students into non-degree programmes
-     * 
-     * @param array $students Array of non-degree students
+     * Submit admitted students into non-degree programmes (3.25)
+     *
+     * @param list<array<string, mixed>> $students Array of non-degree students
      * @return array
      */
     public function submitAdmittedNonDegree(array $students): array
     {
-        return $this->post('/applicants/submitAdmittedNonDegree', [
-            'students' => $students
-        ]);
+        return $this->postRecords('/applicants/submitAdmittedNonDegree', $students);
     }
-    
+
     /**
-     * Get verification status for non-degree admitted students
-     * 
-     * @param string $programmeCode
+     * Get verification status for non-degree admitted students (3.26)
+     *
+     * @param string $programmeCode Programme code to filter by
      * @return array
      */
     public function getNonDegreeAdmittedStatus(string $programmeCode): array
     {
-        return $this->post('/applicants/getNonDegreeAdmittedStatus', [
-            'programme_code' => $programmeCode
-        ]);
+        return $this->getByProgrammeCode('/applicants/getNonDegreeAdmittedStatus', $programmeCode);
     }
-    
+
     /**
-     * Submit postgraduate applicants
-     * 
-     * @param array $applicants Array of postgraduate applicants
+     * Submit applicants who applied for postgraduate programmes (3.27)
+     *
+     * @param list<array<string, mixed>> $applicants Array of postgraduate applicants
      * @return array
      */
     public function submitPostgraduateApplicants(array $applicants): array
     {
-        return $this->post('/applicants/submitPostgraduateApplicants', [
-            'applicants' => $applicants
-        ]);
+        return $this->postRecords('/applicants/submitPostgraduateApplicants', $applicants);
     }
-    
+
     /**
-     * Submit admitted students into postgraduate programmes
-     * 
-     * @param array $students Array of postgraduate students
+     * Submit admitted students into postgraduate programmes (3.28)
+     *
+     * @param list<array<string, mixed>> $students Array of postgraduate students
      * @return array
      */
     public function submitAdmittedPostgraduate(array $students): array
     {
-        return $this->post('/applicants/submitAdmittedPostgraduate', [
-            'students' => $students
-        ]);
+        return $this->postRecords('/applicants/submitAdmittedPostgraduate', $students);
     }
-    
+
     /**
-     * Get verification status for postgraduate admitted students
-     * 
-     * @param string $programmeCode
+     * Get verification status for postgraduate admitted students (3.29)
+     *
+     * @param string $programmeCode Programme code to filter by
      * @return array
      */
     public function getPostgraduateAdmittedStatus(string $programmeCode): array
     {
-        return $this->post('/applicants/getPostgraduateAdmittedStatus', [
-            'programme_code' => $programmeCode
-        ]);
+        return $this->getByProgrammeCode('/applicants/getPostgraduateAdmittedStatus', $programmeCode);
     }
-    
+
     /**
-     * Submit foreign applicants for bachelor's degree
-     * 
-     * @param array $applicants Array of foreign applicants
+     * Submit students transferred between postgraduate programmes (3.30)
+     *
+     * Usage Context: Postgraduate admission
+     * Description: Submit the list of students who transferred from one
+     * postgraduate programme to another. CurrentProgrammeCode is the programme
+     * being transferred to; PreviousProgrammeCode is the one previously
+     * admitted to. Both are optional per the spec, but sending neither leaves
+     * TCU unable to record the move — supply them whenever they are known.
+     *
+     * Added in spec v4.6 (July 2026).
+     *
+     * @param list<array<string, mixed>> $students Array of transferred postgraduate students
+     * @return array
+     */
+    public function submitPostgraduateTransfers(array $students): array
+    {
+        return $this->postRecords('/applicants/submitPostgraduateTransfers', $students);
+    }
+
+    /**
+     * Get verification status for transferred postgraduate students (3.31)
+     *
+     * Usage Context: Postgraduate admission
+     * Description: Download TCU's verification verdict for students previously
+     * submitted through submitPostgraduateTransfers(). Responses carry
+     * VerificationStatus and VerificationStatusCode per f4indexno.
+     *
+     * Added in spec v4.6 (July 2026).
+     *
+     * @param string $programmeCode Programme code per the TCU Postgraduate Guide Book
+     * @return array
+     */
+    public function getPostgraduateTransferStatus(string $programmeCode): array
+    {
+        return $this->getByProgrammeCode('/applicants/getPostgraduateTransferStatus', $programmeCode);
+    }
+
+    /**
+     * Submit foreign applicants for bachelor's degree programmes (3.33)
+     *
+     * @param list<array<string, mixed>> $applicants Array of foreign applicants
      * @return array
      */
     public function submitForeignApplicants(array $applicants): array
     {
-        return $this->post('/applicants/submitForeignApplicants', [
-            'applicants' => $applicants
-        ]);
+        return $this->postRecords('/applicants/submitForeignApplicants', $applicants);
     }
-    
+
     /**
-     * Submit admitted foreigners into bachelor's degree programmes (Direct Entry)
-     * 
-     * @param array $students Array of foreign students
+     * Submit admitted foreigners into bachelor's degree programmes, Direct Entry (3.34)
+     *
+     * @param list<array<string, mixed>> $students Array of foreign students
      * @return array
      */
     public function submitForeignAdmittedDirect(array $students): array
     {
-        return $this->post('/applicants/submitForeignAdmittedDirect', [
-            'students' => $students
-        ]);
+        return $this->postRecords('/applicants/submitForeignAdmittedDirect', $students);
     }
-    
+
     /**
-     * Submit admitted foreigners into bachelor's degree programmes (Equivalent Entry)
-     * 
-     * @param array $students Array of foreign students
+     * Submit admitted foreigners into bachelor's degree programmes, Equivalent Entry (3.35)
+     *
+     * @param list<array<string, mixed>> $students Array of foreign students
      * @return array
      */
     public function submitForeignAdmittedEquivalent(array $students): array
     {
-        return $this->post('/applicants/submitForeignAdmittedEquivalent', [
-            'students' => $students
-        ]);
+        return $this->postRecords('/applicants/submitForeignAdmittedEquivalent', $students);
+    }
+
+    /**
+     * Shared implementation for the "download by programme" endpoints.
+     *
+     * Every one of them takes exactly one mandatory <ProgrammeCode> parameter.
+     * Note the element name is PascalCase per the spec — earlier revisions sent
+     * `<programme_code>`, which TCU does not recognise, alongside a bogus
+     * `<operation>` element that appears nowhere in the specification.
+     *
+     * @return array<string, mixed>
+     *
+     * @throws ValidationException when the programme code is malformed
+     */
+    private function getByProgrammeCode(string $endpoint, string $programmeCode): array
+    {
+        if (!ValidationHelper::validateProgrammeCode($programmeCode)) {
+            throw new ValidationException("Invalid programme code format", [
+                "Invalid programme code '{$programmeCode}'",
+            ]);
+        }
+
+        return $this->postRecord($endpoint, ['ProgrammeCode' => $programmeCode]);
     }
 }

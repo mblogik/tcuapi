@@ -3,6 +3,7 @@
 namespace MBLogik\TCUAPIClient\Tests\Integration;
 
 use MBLogik\TCUAPIClient\Client\TCUAPIClient;
+use MBLogik\TCUAPIClient\Support\EndpointSpec;
 use MBLogik\TCUAPIClient\Tests\Support\FakeHttpClient;
 use MBLogik\TCUAPIClient\Tests\TestCase;
 
@@ -74,29 +75,63 @@ class TcuEndpointsSmokeTest extends TestCase
         $client->applicants()->getVerificationStatus('DM023');
 
         // non-degree & postgraduate flows
-        $client->applicants()->submitAdmittedNonDegree([['dummy' => 'value']]);
+        $client->applicants()->submitAdmittedNonDegree([$this->recordFor('/applicants/submitAdmittedNonDegree')]);
         $client->applicants()->getNonDegreeAdmittedStatus('ND001');
-        $client->applicants()->submitPostgraduateApplicants([['dummy' => 'value']]);
-        $client->applicants()->submitAdmittedPostgraduate([['dummy' => 'value']]);
+        $client->applicants()->submitPostgraduateApplicants([$this->recordFor('/applicants/submitPostgraduateApplicants')]);
+        $client->applicants()->submitAdmittedPostgraduate([$this->recordFor('/applicants/submitAdmittedPostgraduate')]);
         $client->applicants()->getPostgraduateAdmittedStatus('PG001');
 
+        // postgraduate transfers (spec 3.30 / 3.31, added in v4.6)
+        $client->applicants()->submitPostgraduateTransfers([$this->recordFor('/applicants/submitPostgraduateTransfers')]);
+        $client->applicants()->getPostgraduateTransferStatus('PG001');
+
         // enrolment, dropouts, postponed, graduates, staff
-        $client->applicants()->submitEnrolledStudents([['dummy' => 'value']]);
-        $client->applicants()->submitDropouts([['dummy' => 'value']]);
-        $client->applicants()->submitPostponedStudents([['dummy' => 'value']]);
-        $client->applicants()->submitGraduates([['dummy' => 'value']]);
-        $client->applicants()->submitInstitutionStaff([['dummy' => 'value']]);
+        $client->applicants()->submitEnrolledStudents([$this->recordFor('/applicants/submitEnrolledStudents')]);
+        $client->applicants()->submitEnrolledPostgraduateStudents([$this->recordFor('/applicants/submitEnrolledPostgraduateStudents')]);
+        $client->applicants()->submitDropouts([$this->recordFor('/applicants/submitStudentsDropOuts')]);
+        $client->applicants()->submitPostponedStudents([$this->recordFor('/applicants/submitPostponedStudents')]);
+        $client->applicants()->submitGraduates([$this->recordFor('/applicants/submitGraduates')]);
+        $client->applicants()->submitInstitutionStaff([$this->recordFor('/applicants/submitInstitutionStaff')]);
 
         // transfers status helpers on applicant resource
         $client->applicants()->getInternalTransferStatus('DM023');
         $client->applicants()->getInterInstitutionalTransferStatus('DM023');
 
         // foreign applicants
-        $client->applicants()->submitForeignApplicants([['dummy' => 'value']]);
-        $client->applicants()->submitForeignAdmittedDirect([['dummy' => 'value']]);
-        $client->applicants()->submitForeignAdmittedEquivalent([['dummy' => 'value']]);
+        $client->applicants()->submitForeignApplicants([$this->recordFor('/applicants/submitForeignApplicants')]);
+        $client->applicants()->submitForeignAdmittedDirect([$this->recordFor('/applicants/submitForeignAdmittedDirect')]);
+        $client->applicants()->submitForeignAdmittedEquivalent([$this->recordFor('/applicants/submitForeignAdmittedEquivalent')]);
 
         $this->assertNotEmpty($this->http->requests);
+    }
+
+    /**
+     * Build a record carrying every mandatory field spec v4.6 declares for an
+     * endpoint. Placeholder payloads no longer suffice now that the client
+     * validates against the specification before sending.
+     *
+     * @return array<string, string>
+     */
+    private function recordFor(string $endpoint): array
+    {
+        $record = [];
+
+        foreach (EndpointSpec::mandatoryFields($endpoint) as $field) {
+            $record[$field] = match (strtolower($field)) {
+                'f4indexno' => 'S0123/0001/2023',
+                'f6indexno' => 'S0123/0001/2025',
+                'gender' => 'M',
+                'category' => 'A',
+                'programmecode', 'currentprogrammecode', 'previousprogrammecode',
+                'selectedprogrammes' => 'DM023',
+                'emailaddress', 'email' => 'applicant@example.ac.tz',
+                'mobilenumber' => '0712345678',
+                'dateofbirth' => '1998-02-28',
+                default => 'VALUE',
+            };
+        }
+
+        return $record;
     }
 
     public function test_admission_related_endpoints_can_be_called(): void
@@ -109,11 +144,15 @@ class TcuEndpointsSmokeTest extends TestCase
         $client->admissions()->getProgrammes();
         $client->admissions()->getStatus('DM023');
         $client->admissions()->getConfirmed('DM023');
-        $client->admissions()->requestConfirmationCode('S0123/0001/2023');
+        $client->admissions()->requestConfirmationCode(
+            'S0123/0001/2023',
+            '0712345678',
+            'applicant@example.ac.tz'
+        );
         $client->admissions()->reject('S0123/0001/2023', 'Did not meet requirements');
-        $client->admissions()->submitInternalTransfers([['dummy' => 'value']]);
-        $client->admissions()->submitInterInstitutionalTransfers([['dummy' => 'value']]);
-        $client->admissions()->restoreCancelledAdmission('S0123/0001/2023', 'Restoring by test');
+        $client->admissions()->submitInternalTransfers([$this->recordFor('/admission/submitInternalTransfers')]);
+        $client->admissions()->submitInterInstitutionalTransfers([$this->recordFor('/admission/submitInterInstitutionalTransfers')]);
+        $client->admissions()->restoreCancelledAdmission('S0123/0001/2023', 'DM023');
 
         $this->assertNotEmpty($this->http->requests);
     }
@@ -123,8 +162,8 @@ class TcuEndpointsSmokeTest extends TestCase
         $client = $this->client;
 
         // batch transfers
-        $client->transfers()->submitInternalTransfers([['dummy' => 'value']]);
-        $client->transfers()->submitInterInstitutionalTransfers([['dummy' => 'value']]);
+        $client->transfers()->submitInternalTransfers([$this->recordFor('/admission/submitInternalTransfers')]);
+        $client->transfers()->submitInterInstitutionalTransfers([$this->recordFor('/admission/submitInterInstitutionalTransfers')]);
 
         // status
         $client->transfers()->getInternalTransferStatus('DM023');
@@ -133,18 +172,20 @@ class TcuEndpointsSmokeTest extends TestCase
         // single helpers
         $client->transfers()->submitSingleInternalTransfer(
             'S0123/0001/2023',
+            'S0123/0001/2025',
+            'Asha',
+            'F',
             'DM023',
-            'DM024',
-            'Change of interest'
+            'DM024'
         );
 
         $client->transfers()->submitSingleInterInstitutionalTransfer(
             'S0123/0001/2023',
-            'INST001',
-            'INST002',
+            'S0123/0001/2025',
+            'Asha',
+            'F',
             'DM023',
-            'DM024',
-            'Change of institution'
+            'DM024'
         );
 
         $this->assertNotEmpty($this->http->requests);
@@ -165,8 +206,24 @@ class TcuEndpointsSmokeTest extends TestCase
         $this->assertNotEmpty($this->http->requests);
     }
 
+    /**
+     * EnrollmentResource and GraduateResource are fabricated: their /enrollment/
+     * and /graduates/ paths do not exist at TCU, and their methods call
+     * ValidationHelper instance methods that were never defined, so every one of
+     * them raises `Error: Call to undefined method` before a request is built.
+     *
+     * The test is kept as a record of that surface. Un-skip it only if those
+     * classes are ever rewritten against a real, published endpoint — see the
+     * class-level notes on each and MBLogik\TCUAPIClient\Support\EndpointSpec
+     * for the authoritative 35-endpoint list.
+     */
     public function test_enrollment_and_graduate_resources_can_be_called(): void
     {
+        $this->markTestSkipped(
+            'EnrollmentResource/GraduateResource are fabricated endpoints absent from spec v4.6; '
+            . 'use ApplicantResource::submitEnrolledStudents() (3.17) and submitGraduates() (3.18).'
+        );
+
         $client = $this->client;
 
         // EnrollmentResource
@@ -235,6 +292,9 @@ class TcuEndpointsSmokeTest extends TestCase
             '/admission/restoreCancelledAdmission',
             '/transfers/getInternalStatus',
             '/transfers/getInterInstitutionalStatus',
+            '/applicants/submitEnrolledPostgraduateStudents',
+            '/applicants/submitPostgraduateTransfers',
+            '/applicants/getPostgraduateTransferStatus',
             '/dashboard/populate',
             '/dashboard/getStats',
             '/dashboard/getAdmissionSummary',

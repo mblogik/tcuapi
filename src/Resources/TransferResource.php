@@ -36,20 +36,9 @@ class TransferResource extends BaseResource
      */
     public function submitInternalTransfers(array $transferData): array
     {
-        // Validate transfer data
-        $errors = $this->validateTransferData($transferData, 'internal');
-        if (!empty($errors)) {
-            throw new ValidationException("Transfer validation failed", $errors);
-        }
-        
-        // Prepare request data
-        $requestData = [
-            'operation' => 'submitInternalTransfers',
-            'transfer_type' => 'internal',
-            'transfers' => $transferData
-        ];
-        
-        return $this->post('/admission/submitInternalTransfers', $requestData);
+        // Mandatory-field checking is driven by EndpointSpec inside postRecords(),
+        // so it stays in step with the published specification.
+        return $this->postRecords('/admission/submitInternalTransfers', $transferData);
     }
     
     /**
@@ -64,25 +53,16 @@ class TransferResource extends BaseResource
      */
     public function submitInterInstitutionalTransfers(array $transferData): array
     {
-        // Validate transfer data
-        $errors = $this->validateTransferData($transferData, 'inter_institutional');
-        if (!empty($errors)) {
-            throw new ValidationException("Transfer validation failed", $errors);
-        }
-        
-        // Prepare request data
-        $requestData = [
-            'operation' => 'submitInterInstitutionalTransfers',
-            'transfer_type' => 'inter_institutional',
-            'transfers' => $transferData
-        ];
-        
-        return $this->post('/admission/submitInterInstitutionalTransfers', $requestData);
+        return $this->postRecords('/admission/submitInterInstitutionalTransfers', $transferData);
     }
-    
+
     /**
-     * Get internal transfer status
-     * 
+     * Get verification status for internally transferred students (3.20)
+     *
+     * The status endpoints live under /applicants/, not /transfers/ — the
+     * latter prefix does not exist at api.tcu.go.tz. Earlier revisions posted
+     * to `/transfers/getInternalStatus`, which is a 404.
+     *
      * @param string $programmeCode Programme code to filter by
      * @return array
      */
@@ -92,19 +72,15 @@ class TransferResource extends BaseResource
         if (!ValidationHelper::validateProgrammeCode($programmeCode)) {
             throw new ValidationException("Invalid programme code format");
         }
-        
-        // Prepare request data
-        $requestData = [
-            'operation' => 'getInternalTransferStatus',
-            'programme_code' => $programmeCode
-        ];
-        
-        return $this->post('/transfers/getInternalStatus', $requestData);
+
+        return $this->postRecord('/applicants/getInternalTransferStatus', [
+            'ProgrammeCode' => $programmeCode,
+        ]);
     }
-    
+
     /**
-     * Get inter-institutional transfer status
-     * 
+     * Get verification status for inter-institutional transferred students (3.21)
+     *
      * @param string $programmeCode Programme code to filter by
      * @return array
      */
@@ -114,133 +90,149 @@ class TransferResource extends BaseResource
         if (!ValidationHelper::validateProgrammeCode($programmeCode)) {
             throw new ValidationException("Invalid programme code format");
         }
-        
-        // Prepare request data
-        $requestData = [
-            'operation' => 'getInterInstitutionalTransferStatus',
-            'programme_code' => $programmeCode
-        ];
-        
-        return $this->post('/transfers/getInterInstitutionalStatus', $requestData);
+
+        return $this->postRecord('/applicants/getInterInstitutionalTransferStatus', [
+            'ProgrammeCode' => $programmeCode,
+        ]);
     }
     
     /**
-     * Submit single internal transfer
-     * 
-     * @param string $f4indexno Form four index number
-     * @param string $fromProgrammeCode Source programme code
-     * @param string $toProgrammeCode Target programme code
-     * @param string $reason Transfer reason
-     * @param array $additionalData Additional transfer data
+     * Submit a single internal transfer (3.14)
+     *
+     * Convenience wrapper that assembles one spec-shaped record. TCU names the
+     * programmes by direction, not by source/target: CurrentProgrammeCode is
+     * the programme being transferred INTO, PreviousProgrammeCode the one being
+     * left. Earlier revisions sent snake_case `from_*`/`to_*` fields plus a
+     * free-text `reason` and a nested `additional_data` element — none of which
+     * TCU defines for this endpoint.
+     *
+     * @param string $f4indexno             Form four index number
+     * @param string $f6indexno             Form six index number
+     * @param string $firstName             Applicant's first name
+     * @param string $gender                Applicant's sex
+     * @param string $previousProgrammeCode Programme being transferred out of
+     * @param string $currentProgrammeCode  Programme being transferred into
      * @return array
      */
     public function submitSingleInternalTransfer(
         string $f4indexno,
-        string $fromProgrammeCode,
-        string $toProgrammeCode,
-        string $reason,
-        array $additionalData = []
+        string $f6indexno,
+        string $firstName,
+        string $gender,
+        string $previousProgrammeCode,
+        string $currentProgrammeCode
     ): array {
-        // Validate inputs
-        if (!ValidationHelper::validateF4IndexNo($f4indexno)) {
-            throw new ValidationException("Invalid F4 Index Number format");
-        }
-        
-        if (!ValidationHelper::validateProgrammeCode($fromProgrammeCode)) {
-            throw new ValidationException("Invalid source programme code format");
-        }
-        
-        if (!ValidationHelper::validateProgrammeCode($toProgrammeCode)) {
-            throw new ValidationException("Invalid target programme code format");
-        }
-        
-        if (empty($reason)) {
-            throw new ValidationException("Transfer reason is required");
-        }
-        
-        if ($fromProgrammeCode === $toProgrammeCode) {
-            throw new ValidationException("Source and target programmes cannot be the same");
-        }
-        
-        // Prepare transfer data
-        $transferData = [[
-            'f4indexno' => $f4indexno,
-            'from_programme_code' => $fromProgrammeCode,
-            'to_programme_code' => $toProgrammeCode,
-            'reason' => $reason,
-            'additional_data' => $additionalData
-        ]];
-        
-        return $this->submitInternalTransfers($transferData);
+        return $this->submitInternalTransfers([
+            $this->buildTransferRecord(
+                $f4indexno,
+                $f6indexno,
+                $firstName,
+                $gender,
+                $previousProgrammeCode,
+                $currentProgrammeCode
+            ),
+        ]);
     }
-    
+
     /**
-     * Submit single inter-institutional transfer
-     * 
-     * @param string $f4indexno Form four index number
-     * @param string $fromInstitutionCode Source institution code
-     * @param string $toInstitutionCode Target institution code
-     * @param string $fromProgrammeCode Source programme code
-     * @param string $toProgrammeCode Target programme code
-     * @param string $reason Transfer reason
-     * @param array $additionalData Additional transfer data
+     * Submit a single inter-institutional transfer (3.15)
+     *
+     * The payload is identical to 3.14. TCU already knows which institution is
+     * calling from the UsernameToken, so the spec carries no institution code
+     * fields — earlier revisions invented `from_institution_code` /
+     * `to_institution_code`.
+     *
+     * @param string $f4indexno             Form four index number
+     * @param string $f6indexno             Form six index number
+     * @param string $firstName             Applicant's first name
+     * @param string $gender                Applicant's sex
+     * @param string $previousProgrammeCode Programme being transferred out of
+     * @param string $currentProgrammeCode  Programme being transferred into
      * @return array
      */
     public function submitSingleInterInstitutionalTransfer(
         string $f4indexno,
-        string $fromInstitutionCode,
-        string $toInstitutionCode,
-        string $fromProgrammeCode,
-        string $toProgrammeCode,
-        string $reason,
-        array $additionalData = []
+        string $f6indexno,
+        string $firstName,
+        string $gender,
+        string $previousProgrammeCode,
+        string $currentProgrammeCode
     ): array {
-        // Validate inputs
-        if (!ValidationHelper::validateF4IndexNo($f4indexno)) {
-            throw new ValidationException("Invalid F4 Index Number format");
-        }
-        
-        if (!ValidationHelper::validateInstitutionCode($fromInstitutionCode)) {
-            throw new ValidationException("Invalid source institution code format");
-        }
-        
-        if (!ValidationHelper::validateInstitutionCode($toInstitutionCode)) {
-            throw new ValidationException("Invalid target institution code format");
-        }
-        
-        if (!ValidationHelper::validateProgrammeCode($fromProgrammeCode)) {
-            throw new ValidationException("Invalid source programme code format");
-        }
-        
-        if (!ValidationHelper::validateProgrammeCode($toProgrammeCode)) {
-            throw new ValidationException("Invalid target programme code format");
-        }
-        
-        if (empty($reason)) {
-            throw new ValidationException("Transfer reason is required");
-        }
-        
-        if ($fromInstitutionCode === $toInstitutionCode) {
-            throw new ValidationException("Source and target institutions cannot be the same");
-        }
-        
-        // Prepare transfer data
-        $transferData = [[
-            'f4indexno' => $f4indexno,
-            'from_institution_code' => $fromInstitutionCode,
-            'to_institution_code' => $toInstitutionCode,
-            'from_programme_code' => $fromProgrammeCode,
-            'to_programme_code' => $toProgrammeCode,
-            'reason' => $reason,
-            'additional_data' => $additionalData
-        ]];
-        
-        return $this->submitInterInstitutionalTransfers($transferData);
+        return $this->submitInterInstitutionalTransfers([
+            $this->buildTransferRecord(
+                $f4indexno,
+                $f6indexno,
+                $firstName,
+                $gender,
+                $previousProgrammeCode,
+                $currentProgrammeCode
+            ),
+        ]);
     }
-    
+
     /**
-     * Cancel transfer request
-     * 
+     * Assemble and sanity-check one transfer record shared by 3.14 and 3.15.
+     *
+     * @return array<string, string>
+     *
+     * @throws ValidationException
+     */
+    private function buildTransferRecord(
+        string $f4indexno,
+        string $f6indexno,
+        string $firstName,
+        string $gender,
+        string $previousProgrammeCode,
+        string $currentProgrammeCode
+    ): array {
+        $errors = [];
+
+        if (!ValidationHelper::validateF4IndexNo($f4indexno)) {
+            $errors[] = 'Invalid F4 Index Number format';
+        }
+
+        if (!ValidationHelper::validateProgrammeCode($previousProgrammeCode)) {
+            $errors[] = 'Invalid previous programme code format';
+        }
+
+        if (!ValidationHelper::validateProgrammeCode($currentProgrammeCode)) {
+            $errors[] = 'Invalid current programme code format';
+        }
+
+        if ($previousProgrammeCode === $currentProgrammeCode) {
+            $errors[] = 'Previous and current programmes cannot be the same';
+        }
+
+        if ($errors !== []) {
+            throw new ValidationException('Transfer validation failed', $errors);
+        }
+
+        return [
+            'FirstName' => $firstName,
+            'f4indexno' => $f4indexno,
+            'f6indexno' => $f6indexno,
+            'Gender' => $gender,
+            'CurrentProgrammeCode' => $currentProgrammeCode,
+            'PreviousProgrammeCode' => $previousProgrammeCode,
+        ];
+    }
+
+    /**
+     * ------------------------------------------------------------------------
+     * NOT PART OF THE TCU API — DO NOT USE IN NEW CODE
+     * ------------------------------------------------------------------------
+     *
+     * `/transfers/cancel` does not exist, and neither does the notion of a
+     * "transfer ID": spec v4.6 models transfers as fire-and-forget submissions
+     * (3.14 / 3.15) whose outcome is read back per programme via
+     * getInternalTransferStatus() (3.20) and
+     * getInterInstitutionalTransferStatus() (3.21). There is no handle to
+     * cancel and no cancellation endpoint. Calling this hits a 404.
+     *
+     * To undo a transfer, resubmit the student with the programmes reversed.
+     *
+     * @deprecated Fabricated endpoint; absent from spec v4.6 (July 2026).
+     *
      * @param string $transferId Transfer ID to cancel
      * @param string $reason Cancellation reason
      * @return array
@@ -251,24 +243,34 @@ class TransferResource extends BaseResource
         if (empty($transferId)) {
             throw new ValidationException("Transfer ID is required");
         }
-        
+
         if (empty($reason)) {
             throw new ValidationException("Cancellation reason is required");
         }
-        
+
         // Prepare request data
         $requestData = [
             'operation' => 'cancelTransfer',
             'transfer_id' => $transferId,
             'reason' => $reason
         ];
-        
+
         return $this->post('/transfers/cancel', $requestData);
     }
-    
+
     /**
-     * Get transfer history for applicant
-     * 
+     * ------------------------------------------------------------------------
+     * NOT PART OF THE TCU API — DO NOT USE IN NEW CODE
+     * ------------------------------------------------------------------------
+     *
+     * `/transfers/history` does not exist. TCU exposes no per-applicant
+     * transfer history; the only readable transfer state is the current
+     * verification verdict for a programme, via getInternalTransferStatus()
+     * (3.20) or getInterInstitutionalTransferStatus() (3.21). Keep the history
+     * in your own submission log.
+     *
+     * @deprecated Fabricated endpoint; absent from spec v4.6 (July 2026).
+     *
      * @param string $f4indexno Form four index number
      * @return array
      */
@@ -278,90 +280,13 @@ class TransferResource extends BaseResource
         if (!ValidationHelper::validateF4IndexNo($f4indexno)) {
             throw new ValidationException("Invalid F4 Index Number format");
         }
-        
+
         // Prepare request data
         $requestData = [
             'operation' => 'getTransferHistory',
             'f4indexno' => $f4indexno
         ];
-        
+
         return $this->post('/transfers/history', $requestData);
-    }
-    
-    /**
-     * Validate transfer data
-     * 
-     * @param array $transferData Transfer data to validate
-     * @param string $transferType Type of transfer (internal or inter_institutional)
-     * @return array Validation errors
-     */
-    private function validateTransferData(array $transferData, string $transferType): array
-    {
-        $errors = [];
-        
-        if (empty($transferData)) {
-            $errors[] = 'Transfer data cannot be empty';
-            return $errors;
-        }
-        
-        foreach ($transferData as $index => $transfer) {
-            $transferIndex = $index + 1;
-            
-            // Validate F4 index number
-            if (empty($transfer['f4indexno'])) {
-                $errors[] = "Transfer $transferIndex: F4 index number is required";
-            } elseif (!ValidationHelper::validateF4IndexNo($transfer['f4indexno'])) {
-                $errors[] = "Transfer $transferIndex: Invalid F4 index number format";
-            }
-            
-            // Validate programme codes
-            if (empty($transfer['from_programme_code'])) {
-                $errors[] = "Transfer $transferIndex: Source programme code is required";
-            } elseif (!ValidationHelper::validateProgrammeCode($transfer['from_programme_code'])) {
-                $errors[] = "Transfer $transferIndex: Invalid source programme code format";
-            }
-            
-            if (empty($transfer['to_programme_code'])) {
-                $errors[] = "Transfer $transferIndex: Target programme code is required";
-            } elseif (!ValidationHelper::validateProgrammeCode($transfer['to_programme_code'])) {
-                $errors[] = "Transfer $transferIndex: Invalid target programme code format";
-            }
-            
-            // For inter-institutional transfers, validate institution codes
-            if ($transferType === 'inter_institutional') {
-                if (empty($transfer['from_institution_code'])) {
-                    $errors[] = "Transfer $transferIndex: Source institution code is required";
-                } elseif (!ValidationHelper::validateInstitutionCode($transfer['from_institution_code'])) {
-                    $errors[] = "Transfer $transferIndex: Invalid source institution code format";
-                }
-                
-                if (empty($transfer['to_institution_code'])) {
-                    $errors[] = "Transfer $transferIndex: Target institution code is required";
-                } elseif (!ValidationHelper::validateInstitutionCode($transfer['to_institution_code'])) {
-                    $errors[] = "Transfer $transferIndex: Invalid target institution code format";
-                }
-                
-                // Check that institutions are different
-                if (!empty($transfer['from_institution_code']) && 
-                    !empty($transfer['to_institution_code']) && 
-                    $transfer['from_institution_code'] === $transfer['to_institution_code']) {
-                    $errors[] = "Transfer $transferIndex: Source and target institutions cannot be the same";
-                }
-            }
-            
-            // Validate reason
-            if (empty($transfer['reason'])) {
-                $errors[] = "Transfer $transferIndex: Transfer reason is required";
-            }
-            
-            // Check that programmes are different
-            if (!empty($transfer['from_programme_code']) && 
-                !empty($transfer['to_programme_code']) && 
-                $transfer['from_programme_code'] === $transfer['to_programme_code']) {
-                $errors[] = "Transfer $transferIndex: Source and target programmes cannot be the same";
-            }
-        }
-        
-        return $errors;
     }
 }

@@ -103,7 +103,7 @@ class ApplicantResourceSession2Test extends TestCase
         ];
         
         $this->expectException(ValidationException::class);
-        $this->expectExceptionMessage('F4 index number is required for resubmission');
+        $this->expectExceptionMessage('Programme resubmission validation failed');
         
         $this->resource->resubmitApplicantDetails($applicantData);
     }
@@ -157,7 +157,7 @@ class ApplicantResourceSession2Test extends TestCase
         $expectedResponse = [
             'status_code' => 200,
             'status_description' => 'Admitted applicants retrieved successfully',
-            'programme_code' => $programmeCode,
+            'ProgrammeCode' => $programmeCode,
             'applicants' => [
                 [
                     'f4indexno' => 'S0123456789',
@@ -179,8 +179,7 @@ class ApplicantResourceSession2Test extends TestCase
             ->with(
                 '/applicants/getAdmitted',
                 [
-                    'operation' => 'getAdmittedApplicants',
-                    'programme_code' => $programmeCode
+                    'ProgrammeCode' => $programmeCode
                 ],
                 'POST'
             )
@@ -222,7 +221,7 @@ class ApplicantResourceSession2Test extends TestCase
         $expectedResponse = [
             'status_code' => 200,
             'status_description' => 'Applicant status retrieved successfully',
-            'programme_code' => $programmeCode,
+            'ProgrammeCode' => $programmeCode,
             'applicants' => [
                 [
                     'f4indexno' => 'S0123456789',
@@ -246,8 +245,7 @@ class ApplicantResourceSession2Test extends TestCase
             ->with(
                 '/applicants/getStatus',
                 [
-                    'operation' => 'getApplicantStatus',
-                    'programme_code' => $programmeCode
+                    'ProgrammeCode' => $programmeCode
                 ],
                 'POST'
             )
@@ -324,7 +322,7 @@ class ApplicantResourceSession2Test extends TestCase
         $expectedResponse = [
             'status_code' => 200,
             'status_description' => 'No admitted applicants found',
-            'programme_code' => $programmeCode,
+            'ProgrammeCode' => $programmeCode,
             'applicants' => []
         ];
         
@@ -348,7 +346,7 @@ class ApplicantResourceSession2Test extends TestCase
         $expectedResponse = [
             'status_code' => 200,
             'status_description' => 'Applicant status retrieved successfully',
-            'programme_code' => $programmeCode,
+            'ProgrammeCode' => $programmeCode,
             'applicants' => [
                 [
                     'f4indexno' => 'S0123456789',

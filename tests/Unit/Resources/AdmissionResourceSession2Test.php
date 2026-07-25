@@ -86,9 +86,7 @@ class AdmissionResourceSession2Test extends TestCase
             ->method('makeRequest')
             ->with(
                 '/admission/getProgrammes',
-                [
-                    'operation' => 'getProgrammesWithAdmitted'
-                ],
+                [],
                 'POST'
             )
             ->willReturn($expectedResponse);
@@ -113,9 +111,7 @@ class AdmissionResourceSession2Test extends TestCase
             ->method('makeRequest')
             ->with(
                 '/admission/getProgrammes',
-                [
-                    'operation' => 'getProgrammesWithAdmitted'
-                ],
+                [],
                 'POST'
             )
             ->willReturn($expectedResponse);
@@ -337,9 +333,7 @@ class AdmissionResourceSession2Test extends TestCase
             ->method('makeRequest')
             ->with(
                 $this->equalTo('/admission/getProgrammes'),
-                $this->equalTo([
-                    'operation' => 'getProgrammesWithAdmitted'
-                ]),
+                $this->equalTo([]),
                 $this->equalTo('POST')
             )
             ->willReturn($expectedResponse);

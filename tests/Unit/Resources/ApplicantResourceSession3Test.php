@@ -59,7 +59,7 @@ class ApplicantResourceSession3Test extends TestCase
         $expectedResponse = [
             'status_code' => 200,
             'status_description' => 'Confirmed applicants retrieved successfully',
-            'programme_code' => $programmeCode,
+            'ProgrammeCode' => $programmeCode,
             'confirmed_applicants' => [
                 [
                     'f4indexno' => 'S0123456789',
@@ -87,8 +87,7 @@ class ApplicantResourceSession3Test extends TestCase
             ->with(
                 '/applicants/getConfirmed',
                 [
-                    'operation' => 'getConfirmedApplicants',
-                    'programme_code' => $programmeCode
+                    'ProgrammeCode' => $programmeCode
                 ],
                 'POST'
             )
@@ -130,7 +129,7 @@ class ApplicantResourceSession3Test extends TestCase
         $expectedResponse = [
             'status_code' => 200,
             'status_description' => 'No confirmed applicants found',
-            'programme_code' => $programmeCode,
+            'ProgrammeCode' => $programmeCode,
             'confirmed_applicants' => []
         ];
         
@@ -154,7 +153,7 @@ class ApplicantResourceSession3Test extends TestCase
         $expectedResponse = [
             'status_code' => 200,
             'status_description' => 'Confirmed applicants retrieved successfully',
-            'programme_code' => $programmeCode,
+            'ProgrammeCode' => $programmeCode,
             'confirmed_applicants' => [
                 [
                     'f4indexno' => 'S0123456789',
@@ -186,7 +185,7 @@ class ApplicantResourceSession3Test extends TestCase
         $this->assertIsArray($result);
         $this->assertEquals(200, $result['status_code']);
         $this->assertEquals('Confirmed applicants retrieved successfully', $result['status_description']);
-        $this->assertEquals($programmeCode, $result['programme_code']);
+        $this->assertEquals($programmeCode, $result['ProgrammeCode']);
         $this->assertIsArray($result['confirmed_applicants']);
         $this->assertCount(1, $result['confirmed_applicants']);
         
@@ -207,7 +206,7 @@ class ApplicantResourceSession3Test extends TestCase
         $expectedResponse = [
             'status_code' => 200,
             'status_description' => 'Confirmed applicants retrieved successfully',
-            'programme_code' => $programmeCode,
+            'ProgrammeCode' => $programmeCode,
             'confirmed_applicants' => [
                 [
                     'f4indexno' => 'S0123456789',
@@ -240,7 +239,7 @@ class ApplicantResourceSession3Test extends TestCase
         $expectedResponse = [
             'status_code' => 200,
             'status_description' => 'Confirmed applicants retrieved successfully',
-            'programme_code' => $programmeCode,
+            'ProgrammeCode' => $programmeCode,
             'confirmed_applicants' => [
                 [
                     'f4indexno' => 'S0123456789',
@@ -311,7 +310,7 @@ class ApplicantResourceSession3Test extends TestCase
         $expectedResponse = [
             'status_code' => 200,
             'status_description' => 'Confirmed applicants retrieved successfully',
-            'programme_code' => $programmeCode,
+            'ProgrammeCode' => $programmeCode,
             'confirmed_applicants' => $confirmedApplicants
         ];
         
@@ -366,8 +365,7 @@ class ApplicantResourceSession3Test extends TestCase
             ->with(
                 $this->equalTo('/applicants/getConfirmed'),
                 $this->equalTo([
-                    'operation' => 'getConfirmedApplicants',
-                    'programme_code' => $programmeCode
+                    'ProgrammeCode' => $programmeCode
                 ]),
                 $this->equalTo('POST')
             )
@@ -389,7 +387,7 @@ class ApplicantResourceSession3Test extends TestCase
             $expectedResponse = [
                 'status_code' => 200,
                 'status_description' => 'Confirmed applicants retrieved successfully',
-                'programme_code' => $programmeCode,
+                'ProgrammeCode' => $programmeCode,
                 'confirmed_applicants' => []
             ];
             
@@ -400,7 +398,7 @@ class ApplicantResourceSession3Test extends TestCase
             $result = $this->resource->getConfirmed($programmeCode);
             
             $this->assertEquals($expectedResponse, $result);
-            $this->assertEquals($programmeCode, $result['programme_code']);
+            $this->assertEquals($programmeCode, $result['ProgrammeCode']);
         }
     }
 }
