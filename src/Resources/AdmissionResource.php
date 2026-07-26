@@ -141,9 +141,13 @@ class AdmissionResource extends BaseResource
      */
     public function getAdmitted(string $programmeCode): array
     {
-        // Validate programme code format (allows both UD and DM prefixes)
-        if (!preg_match('/^[A-Z]{2}[0-9]{3}$/', $programmeCode)) {
-            throw new ValidationException("Invalid programme code format. Expected format: XX000 (e.g., DM023, UD038)");
+        // Alphanumeric only — the spec defines no pattern for a programme code,
+        // and institutions really do use shapes like UDZ001 or PMS0012 that a
+        // two-letters-three-digits rule would reject before sending.
+        if (!ValidationHelper::validateProgrammeCode($programmeCode)) {
+            throw new ValidationException("Invalid programme code format", [
+                "Programme code '{$programmeCode}' must be alphanumeric",
+            ]);
         }
         
         // Prepare request parameters matching the exact API specification

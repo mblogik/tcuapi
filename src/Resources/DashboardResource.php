@@ -39,9 +39,12 @@ class DashboardResource extends BaseResource
      */
     public function populate(string $programmeCode, int $males, int $females): DashboardPopulateTcuResponse
     {
-        // Validate programme code format (allows both UD and DM prefixes)
-        if (!preg_match('/^[A-Z]{2}[0-9]{3}$/', $programmeCode)) {
-            throw new ValidationException("Invalid programme code format. Expected format: XX000 (e.g., DM038, UD023)");
+        // Alphanumeric only — see ValidationHelper::validateProgrammeCode() for
+        // why no shape or length is imposed.
+        if (!ValidationHelper::validateProgrammeCode($programmeCode)) {
+            throw new ValidationException("Invalid programme code format", [
+                "Programme code '{$programmeCode}' must be alphanumeric",
+            ]);
         }
         
         // Validate numeric values

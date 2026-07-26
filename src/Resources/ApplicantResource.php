@@ -579,12 +579,15 @@ class ApplicantResource extends BaseResource
             $errors[] = "Invalid Category for applicant at index $index. Must be one of 'A', 'B', 'C', 'D', 'F', 'R'";
         }
         
-        // Validate SelectedProgrammes (comma-separated programme codes)
+        // Validate SelectedProgrammes (comma-separated programme codes).
+        // Alphanumeric only: the spec imposes no shape, and institutions use
+        // codes such as UDZ001 or PMS0012 that a fixed two-letters-three-digits
+        // rule would have rejected here before anything reached TCU.
         if (!empty($applicant['SelectedProgrammes'])) {
             $programmes = array_map('trim', explode(',', $applicant['SelectedProgrammes']));
             foreach ($programmes as $programme) {
-                if (!preg_match('/^[A-Z]{2}[0-9]{3}$/', $programme)) {
-                    $errors[] = "Invalid programme code format for applicant at index $index: $programme (expected format: UD023)";
+                if (!ValidationHelper::validateProgrammeCode($programme)) {
+                    $errors[] = "Invalid programme code format for applicant at index $index: $programme (must be alphanumeric)";
                 }
             }
         }

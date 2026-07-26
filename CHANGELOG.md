@@ -1,5 +1,33 @@
 # Changelog
 
+## 4.1.0 — Stop imposing an invented programme/institution code format
+
+### Fixed
+- **Valid programme and institution codes were rejected before being sent.**
+  The client enforced a code shape the specification never states. Spec v4.6
+  gives ProgrammeCode a column width and the note "programme code per the TCU
+  Guide Book" — it defines no pattern, because the codes are whatever TCU
+  published for that institution.
+
+  Five different invented rules were in force:
+
+  | Location | Rule | Rejected |
+  |---|---|---|
+  | `AdmissionResource::getAdmitted()` | `^[A-Z]{2}[0-9]{3}$` | `UDZ001`, `PMS0012` |
+  | `DashboardResource::populate()` | `^[A-Z]{2}[0-9]{3}$` | `UDZ001`, `PMS0012` |
+  | `ApplicantResource` SelectedProgrammes | `^[A-Z]{2}[0-9]{3}$` | `UDZ001`, `PMS0012` |
+  | `ValidationHelper::validateProgrammeCode()` | `^[A-Z0-9]{3,10}$` | lowercase, >10 chars |
+  | `SubmitProgrammeRequest` | `^[A-Z0-9]{4,10}$` | 3-char codes, >10 chars |
+
+  All five now defer to `ValidationHelper::validateProgrammeCode()`, which
+  accepts any non-empty alphanumeric string with no length ceiling and no
+  fixed letter/digit shape. Codes conventionally read as letters followed by
+  digits, but that is a convention rather than a rule and is not enforced.
+  Genuinely malformed input — empty, embedded spaces, punctuation — is still
+  rejected.
+
+  `validateInstitutionCode()` is loosened identically.
+
 ## 4.0.0 — Remove the fabricated surface; green test suite
 
 Completes the v3.0.0 clean-up by deleting the endpoints that do not exist, and
@@ -140,6 +168,34 @@ class-level note naming its real replacement.
   is the one carrying full request/response detail. Confirm with TCU
   (es@tcu.go.tz / ict@tcu.go.tz) before relying on either.
 # Changelog
+
+## 4.1.0 — Stop imposing an invented programme/institution code format
+
+### Fixed
+- **Valid programme and institution codes were rejected before being sent.**
+  The client enforced a code shape the specification never states. Spec v4.6
+  gives ProgrammeCode a column width and the note "programme code per the TCU
+  Guide Book" — it defines no pattern, because the codes are whatever TCU
+  published for that institution.
+
+  Five different invented rules were in force:
+
+  | Location | Rule | Rejected |
+  |---|---|---|
+  | `AdmissionResource::getAdmitted()` | `^[A-Z]{2}[0-9]{3}$` | `UDZ001`, `PMS0012` |
+  | `DashboardResource::populate()` | `^[A-Z]{2}[0-9]{3}$` | `UDZ001`, `PMS0012` |
+  | `ApplicantResource` SelectedProgrammes | `^[A-Z]{2}[0-9]{3}$` | `UDZ001`, `PMS0012` |
+  | `ValidationHelper::validateProgrammeCode()` | `^[A-Z0-9]{3,10}$` | lowercase, >10 chars |
+  | `SubmitProgrammeRequest` | `^[A-Z0-9]{4,10}$` | 3-char codes, >10 chars |
+
+  All five now defer to `ValidationHelper::validateProgrammeCode()`, which
+  accepts any non-empty alphanumeric string with no length ceiling and no
+  fixed letter/digit shape. Codes conventionally read as letters followed by
+  digits, but that is a convention rather than a rule and is not enforced.
+  Genuinely malformed input — empty, embedded spaces, punctuation — is still
+  rejected.
+
+  `validateInstitutionCode()` is loosened identically.
 
 All notable changes to this project will be documented in this file.
 

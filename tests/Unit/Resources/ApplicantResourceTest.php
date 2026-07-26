@@ -222,4 +222,62 @@ class ApplicantResourceTest extends TestCase
 
         $this->assertSame([], $this->http->requests, 'No request should have been sent.');
     }
+
+    /**
+     * Programme codes are whatever TCU published for the institution in its
+     * Guide Book. The spec states a column width and nothing else — no shape —
+     * so the client must not impose one.
+     *
+     * Earlier revisions enforced `^[A-Z]{2}[0-9]{3}$` (exactly two letters then
+     * three digits) in three separate resources, plus `{3,10}` and `{4,10}`
+     * length caps elsewhere. Real codes like UDZ001 and PMS0012 failed those
+     * rules and were rejected locally, so the submission never reached TCU.
+     *
+     */
+    #[\PHPUnit\Framework\Attributes\DataProvider("realWorldProgrammeCodes")]
+    public function test_it_accepts_the_programme_code_shapes_institutions_actually_use(string $code): void
+    {
+        $this->resource->getStatus($code);
+
+        $this->assertStringContainsString(
+            "<ProgrammeCode>{$code}</ProgrammeCode>",
+            (string) $this->http->requests[0]['body']
+        );
+    }
+
+    /**
+     * @return array<string, array{0: string}>
+     */
+    public static function realWorldProgrammeCodes(): array
+    {
+        return [
+            'two letters, three digits' => ['UD001'],
+            'three letters, three digits' => ['UDZ001'],
+            'three letters, four digits' => ['PMS0012'],
+            'longer than any spec column width' => ['BSCCS2024'],
+            'lowercase' => ['udz001'],
+            'short' => ['A1'],
+        ];
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider("malformedProgrammeCodes")]
+    public function test_it_still_rejects_a_non_alphanumeric_programme_code(string $code): void
+    {
+        $this->expectException(ValidationException::class);
+
+        $this->resource->getStatus($code);
+    }
+
+    /**
+     * @return array<string, array{0: string}>
+     */
+    public static function malformedProgrammeCodes(): array
+    {
+        return [
+            'empty' => [''],
+            'embedded space' => ['UD 01'],
+            'punctuation' => ['PM-01'],
+            'markup' => ['!!invalid!!'],
+        ];
+    }
 }

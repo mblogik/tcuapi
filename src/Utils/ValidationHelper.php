@@ -82,19 +82,37 @@ class ValidationHelper
     }
     
     /**
-     * Validate programme code format
+     * Validate programme code format.
+     *
+     * Alphanumeric, non-empty, no length ceiling and no fixed letter/digit
+     * shape. The specification defines NO pattern for this field — it states a
+     * column width and says "programme code per the TCU Guide Book", so the
+     * codes are whatever TCU published for the institution. Earlier revisions
+     * enforced invented shapes (`^[A-Z]{2}[0-9]{3}$` in three resources,
+     * `^[A-Z0-9]{3,10}$` here, `^[A-Z0-9]{4,10}$` in SubmitProgrammeRequest)
+     * which rejected perfectly valid real codes before they were ever sent:
+     * UDZ001 and PMS0012 both fail the two-letters-three-digits rule, and the
+     * latter also exceeds a five-character cap.
+     *
+     * Codes typically read as letters followed by digits, but that is a
+     * convention rather than a rule, so it is not enforced — a client-side
+     * guess about someone else's coding scheme costs real submissions and
+     * buys nothing TCU will not tell us itself.
      */
     public static function validateProgrammeCode(string $programmeCode): bool
     {
-        return preg_match('/^[A-Z0-9]{3,10}$/', $programmeCode) === 1;
+        return preg_match('/^[A-Za-z0-9]+$/', $programmeCode) === 1;
     }
-    
+
     /**
-     * Validate institution code format
+     * Validate institution code format.
+     *
+     * Same reasoning as validateProgrammeCode(): alphanumeric and non-empty,
+     * with no imposed length or shape.
      */
     public static function validateInstitutionCode(string $institutionCode): bool
     {
-        return preg_match('/^[A-Z0-9]{3,10}$/', $institutionCode) === 1;
+        return preg_match('/^[A-Za-z0-9]+$/', $institutionCode) === 1;
     }
     
     /**

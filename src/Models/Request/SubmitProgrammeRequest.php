@@ -19,6 +19,8 @@
 
 namespace MBLogik\TCUAPIClient\Models\Request;
 
+use MBLogik\TCUAPIClient\Utils\ValidationHelper;
+
 class SubmitProgrammeRequest extends BaseRequest
 {
     protected string $endpoint = '/applicants/submitProgramme';
@@ -229,8 +231,9 @@ class SubmitProgrammeRequest extends BaseRequest
             $programmeCode = $programme['programme_code'];
             $priority = (int)$programme['priority'];
             
-            // Check programme code format
-            if (!preg_match('/^[A-Z0-9]{4,10}$/', $programmeCode)) {
+            // Check programme code format. Alphanumeric with no length or shape
+            // imposed — see ValidationHelper::validateProgrammeCode().
+            if (!ValidationHelper::validateProgrammeCode($programmeCode)) {
                 $errors[] = "Invalid programme code format: {$programmeCode}";
             }
             
