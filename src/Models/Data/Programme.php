@@ -341,9 +341,10 @@ class Programme extends BaseModel
             $errors[] = 'Duration must be between 1 and 10 years';
         }
         
-        // Capacity validation
+        // Capacity validation. Guarding on truthiness would let the one invalid
+        // non-negative value — 0 — skip its own check, since 0 is falsy.
         $capacity = $this->getCapacity();
-        if ($capacity && $capacity < 1) {
+        if ($capacity !== null && $capacity < 1) {
             $errors[] = 'Capacity must be at least 1';
         }
         

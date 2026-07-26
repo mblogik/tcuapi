@@ -1,346 +1,225 @@
 <?php
 
+declare(strict_types=1);
+
 namespace MBLogik\TCUAPIClient\Tests\Unit\Resources;
 
 use MBLogik\TCUAPIClient\Client\TCUAPIClient;
 use MBLogik\TCUAPIClient\Exceptions\ValidationException;
-use MBLogik\TCUAPIClient\Models\Data\Applicant;
-use MBLogik\TCUAPIClient\Models\Request\AddApplicantRequest;
-use MBLogik\TCUAPIClient\Models\Request\CheckStatusRequest;
 use MBLogik\TCUAPIClient\Resources\ApplicantResource;
+use MBLogik\TCUAPIClient\Tests\Support\FakeHttpClient;
 use MBLogik\TCUAPIClient\Tests\TestCase;
 
+/**
+ * Unit coverage for ApplicantResource's actual public API.
+ *
+ * The previous revision of this file tested an imagined CRUD surface —
+ * get(), getAll(), update(), delete(), checkStatusMultiple(), getClient(),
+ * getName(), getBaseEndpoint() — none of which exist on the class, and none of
+ * which TCU publishes an endpoint for: spec v4.6 offers no applicant read,
+ * list, update or delete operation. Those 31 tests could never have passed.
+ * They are replaced here with tests of what the class really does.
+ */
 class ApplicantResourceTest extends TestCase
 {
     private ApplicantResource $resource;
-    private TCUAPIClient $client;
+
+    private FakeHttpClient $http;
 
     protected function setUp(): void
     {
         parent::setUp();
 
-        $config = $this->getTestConfiguration();
-        $this->client = new TCUAPIClient($config);
-        $this->resource = new ApplicantResource($this->client);
+        $this->http = new FakeHttpClient();
+        $client = new TCUAPIClient($this->getTestConfiguration(), $this->http);
+        $this->resource = $client->applicants();
     }
 
-    public function testCanCreateResourceWithClient()
+    public function test_check_status_accepts_a_single_index_number(): void
     {
-        $this->assertInstanceOf(ApplicantResource::class, $this->resource);
-        $this->assertSame($this->client, $this->resource->getClient());
-    }
-
-    public function testCheckStatusAcceptsStringParameter()
-    {
-        $this->expectException(\MBLogik\TCUAPIClient\Exceptions\TCUAPIException::class);
+        $this->http->addResponse(
+            '/applicants/checkStatus',
+            '<Response><ResponseParameters><f4indexno>S0123/0001/2023</f4indexno>'
+            .'<StatusCode>202</StatusCode><StatusDescription>CLEAR</StatusDescription>'
+            .'</ResponseParameters></Response>'
+        );
 
         $this->resource->checkStatus('S0123/0001/2023');
-    }
 
-    public function testCheckStatusAcceptsRequestObject()
-    {
-        $request = CheckStatusRequest::forSingleApplicant('S0123/0001/2023');
-
-        $this->expectException(\MBLogik\TCUAPIClient\Exceptions\TCUAPIException::class);
-
-        $this->resource->checkStatus($request);
-    }
-
-    public function testCheckStatusThrowsValidationExceptionForInvalidRequest()
-    {
-        $request = CheckStatusRequest::forSingleApplicant('INVALID_FORMAT');
-
-        $this->expectException(ValidationException::class);
-        $this->expectExceptionMessage('Request validation failed');
-
-        $this->resource->checkStatus($request);
-    }
-
-    public function testCheckStatusThrowsValidationExceptionForInvalidString()
-    {
-        $this->expectException(ValidationException::class);
-        $this->expectExceptionMessage('Request validation failed');
-
-        $this->resource->checkStatus('INVALID_FORMAT');
-    }
-
-    public function testCheckStatusMultipleAcceptsArray()
-    {
-        $indexNumbers = ['S0123/0001/2023', 'S0124/0002/2023'];
-
-        $this->expectException(\MBLogik\TCUAPIClient\Exceptions\TCUAPIException::class);
-
-        $this->resource->checkStatusMultiple($indexNumbers);
-    }
-
-    public function testCheckStatusMultipleAcceptsRequestObject()
-    {
-        $request = CheckStatusRequest::forMultipleApplicants(['S0123/0001/2023', 'S0124/0002/2023']);
-
-        $this->expectException(\MBLogik\TCUAPIClient\Exceptions\TCUAPIException::class);
-
-        $this->resource->checkStatusMultiple($request);
-    }
-
-    public function testCheckStatusMultipleThrowsValidationExceptionForInvalidRequest()
-    {
-        $request = CheckStatusRequest::forMultipleApplicants(['INVALID_FORMAT']);
-
-        $this->expectException(ValidationException::class);
-        $this->expectExceptionMessage('Request validation failed');
-
-        $this->resource->checkStatusMultiple($request);
-    }
-
-    public function testCheckStatusMultipleThrowsValidationExceptionForInvalidArray()
-    {
-        $this->expectException(ValidationException::class);
-        $this->expectExceptionMessage('Request validation failed');
-
-        $this->resource->checkStatusMultiple(['INVALID_FORMAT']);
-    }
-
-    public function testAddAcceptsApplicantModelWithInstitutionCode()
-    {
-        $applicant = new Applicant($this->getTestApplicantData());
-
-        $this->expectException(\MBLogik\TCUAPIClient\Exceptions\TCUAPIException::class);
-
-        $this->resource->add($applicant, 'INST001');
-    }
-
-    public function testAddAcceptsRequestObject()
-    {
-        $request = AddApplicantRequest::forLocalApplicant(
-            'INST001',
-            'John',
-            'Doe',
-            'M',
-            'S0123/0001/2023',
-            2000,
-            'Government'
+        $this->assertNotEmpty($this->http->requests);
+        $this->assertStringContainsString(
+            '<f4indexno>S0123/0001/2023</f4indexno>',
+            (string) $this->http->requests[0]['body']
         );
-
-        $this->expectException(\MBLogik\TCUAPIClient\Exceptions\TCUAPIException::class);
-
-        $this->resource->add($request);
     }
 
-    public function testAddThrowsExceptionWhenInstitutionCodeMissingForApplicantModel()
+    public function test_check_status_accepts_many_index_numbers(): void
     {
-        $applicant = new Applicant($this->getTestApplicantData());
+        $this->resource->checkStatus(['S0123/0001/2023', 'S0124/0002/2023']);
 
-        $this->expectException(\InvalidArgumentException::class);
-        $this->expectExceptionMessage('Institution code is required when passing Applicant model');
+        $body = (string) $this->http->requests[0]['body'];
 
-        $this->resource->add($applicant);
+        $this->assertStringContainsString('<f4indexno>S0123/0001/2023</f4indexno>', $body);
+        $this->assertStringContainsString('<f4indexno>S0124/0002/2023</f4indexno>', $body);
     }
 
-    public function testAddThrowsValidationExceptionForInvalidApplicantModel()
+    public function test_check_status_rejects_a_malformed_index_number(): void
     {
-        $applicant = new Applicant([
-            'first_name' => '',
-            'surname' => 'Doe',
-            'gender' => 'M',
-            'nationality' => 'Tanzanian',
-            'year_of_birth' => 2000,
-            'applicant_category' => 'Government'
+        $this->expectException(ValidationException::class);
+
+        $this->resource->checkStatus('NOT-AN-INDEX');
+    }
+
+    public function test_check_status_rejects_a_non_string_non_array_argument(): void
+    {
+        $this->expectException(ValidationException::class);
+
+        $this->resource->checkStatus(123);
+    }
+
+    public function test_add_accepts_a_single_applicant_record(): void
+    {
+        $this->resource->add([
+            'f4indexno' => 'S0123/0001/2023',
+            'f6indexno' => 'S0123/0001/2025',
+            'Gender' => 'M',
+            'Category' => 'A',
         ]);
 
-        $this->expectException(ValidationException::class);
-        $this->expectExceptionMessage('Applicant validation failed');
+        $body = (string) $this->http->requests[0]['body'];
 
-        $this->resource->add($applicant, 'INST001');
+        $this->assertSame(1, substr_count($body, '<RequestParameters>'));
+        $this->assertStringContainsString('<Category>A</Category>', $body);
     }
 
-    public function testAddThrowsValidationExceptionForInvalidRequest()
+    public function test_add_accepts_a_list_of_applicants(): void
     {
-        $request = AddApplicantRequest::forLocalApplicant(
-            'INST001',
-            '', // Invalid empty first name
-            'Doe',
-            'M',
-            'S0123/0001/2023',
-            2000,
-            'Government'
-        );
-
-        $this->expectException(ValidationException::class);
-        $this->expectExceptionMessage('Request validation failed');
-
-        $this->resource->add($request);
-    }
-
-    public function testUpdateAcceptsApplicantModelWithInstitutionCode()
-    {
-        $applicant = new Applicant($this->getTestApplicantData());
-
-        $this->expectException(\MBLogik\TCUAPIClient\Exceptions\TCUAPIException::class);
-
-        $this->resource->update($applicant, 'INST001');
-    }
-
-    public function testUpdateThrowsExceptionWhenInstitutionCodeMissingForApplicantModel()
-    {
-        $applicant = new Applicant($this->getTestApplicantData());
-
-        $this->expectException(\InvalidArgumentException::class);
-        $this->expectExceptionMessage('Institution code is required when passing Applicant model');
-
-        $this->resource->update($applicant);
-    }
-
-    public function testUpdateThrowsValidationExceptionForInvalidApplicantModel()
-    {
-        $applicant = new Applicant([
-            'first_name' => '',
-            'surname' => 'Doe',
-            'gender' => 'M',
-            'nationality' => 'Tanzanian',
-            'year_of_birth' => 2000,
-            'applicant_category' => 'Government'
+        $this->resource->add([
+            [
+                'f4indexno' => 'S0123/0001/2023',
+                'f6indexno' => 'S0123/0001/2025',
+                'Gender' => 'M',
+                'Category' => 'A',
+            ],
+            [
+                'f4indexno' => 'S0124/0002/2023',
+                'f6indexno' => 'S0124/0002/2025',
+                'Gender' => 'F',
+                'Category' => 'D',
+            ],
         ]);
 
-        $this->expectException(ValidationException::class);
-        $this->expectExceptionMessage('Applicant validation failed');
-
-        $this->resource->update($applicant, 'INST001');
+        $this->assertSame(2, substr_count((string) $this->http->requests[0]['body'], '<RequestParameters>'));
     }
 
-    public function testDeleteAcceptsString()
-    {
-        $this->expectException(\MBLogik\TCUAPIClient\Exceptions\TCUAPIException::class);
-
-        $this->resource->delete('S0123/0001/2023');
-    }
-
-    public function testDeleteAcceptsApplicantModel()
-    {
-        $applicant = new Applicant($this->getTestApplicantData());
-
-        $this->expectException(\MBLogik\TCUAPIClient\Exceptions\TCUAPIException::class);
-
-        $this->resource->delete($applicant);
-    }
-
-    public function testDeleteThrowsValidationExceptionForInvalidString()
+    /**
+     * A single record missing f4indexno must be reported as a missing field,
+     * not silently walked as if it were a list of applicants.
+     */
+    public function test_add_reports_a_missing_index_number_on_a_single_record(): void
     {
         $this->expectException(ValidationException::class);
-        $this->expectExceptionMessage('Request validation failed');
 
-        $this->resource->delete('INVALID_FORMAT');
+        $this->resource->add([
+            'f6indexno' => 'S0123/0001/2025',
+            'Gender' => 'M',
+            'Category' => 'A',
+        ]);
     }
 
-    public function testDeleteThrowsValidationExceptionForInvalidApplicantModel()
+    public function test_add_rejects_an_invalid_gender(): void
     {
-        $applicant = new Applicant([
-            'first_name' => 'John',
-            'surname' => 'Doe',
-            'gender' => 'M',
-            'nationality' => 'Tanzanian',
-            'year_of_birth' => 2000,
-            'applicant_category' => 'Government',
-            'form_four_index_number' => 'INVALID_FORMAT'
+        $this->expectException(ValidationException::class);
+
+        $this->resource->add([
+            'f4indexno' => 'S0123/0001/2023',
+            'f6indexno' => 'S0123/0001/2025',
+            'Gender' => 'X',
+            'Category' => 'A',
+        ]);
+    }
+
+    public function test_add_rejects_an_invalid_category(): void
+    {
+        $this->expectException(ValidationException::class);
+
+        $this->resource->add([
+            'f4indexno' => 'S0123/0001/2023',
+            'f6indexno' => 'S0123/0001/2025',
+            'Gender' => 'M',
+            'Category' => 'Z',
+        ]);
+    }
+
+    public function test_submit_selected_applicant_requires_a_programme_admitted(): void
+    {
+        $this->expectException(ValidationException::class);
+
+        $this->resource->submitSelectedApplicant([
+            'f4indexno' => 'S0123/0001/2023',
+            'f6indexno' => 'S0123/0001/2025',
+            'Gender' => 'M',
+            'Category' => 'A',
+            'SelectedProgrammes' => 'DM023',
+        ]);
+    }
+
+    /**
+     * TCU distinguishes a not-selected applicant by an EMPTY ProgrammeAdmitted.
+     */
+    public function test_submit_not_selected_applicant_sends_an_empty_programme_admitted(): void
+    {
+        $this->resource->submitNotSelectedApplicant([
+            'f4indexno' => 'S0123/0001/2023',
+            'f6indexno' => 'S0123/0001/2025',
+            'Gender' => 'M',
+            'Category' => 'A',
+            'ProgrammeAdmitted' => 'DM023',
         ]);
 
-        $this->expectException(ValidationException::class);
-        $this->expectExceptionMessage('Applicant validation failed');
+        $body = (string) $this->http->requests[0]['body'];
 
-        $this->resource->delete($applicant);
+        $this->assertStringContainsString('<ProgrammeAdmitted/>', $body);
+        $this->assertStringContainsString('NOT-PROVIDED', $body);
     }
 
-    public function testGetAcceptsString()
+    public function test_category_is_derived_from_the_certificate_type(): void
     {
-        $this->expectException(\MBLogik\TCUAPIClient\Exceptions\TCUAPIException::class);
-
-        $this->resource->get('S0123/0001/2023');
+        $this->assertSame('A', ApplicantResource::categoryForCertType('acsee'));
+        $this->assertSame('A', ApplicantResource::categoryForCertType('ACSEE-Equiv'));
+        $this->assertSame('B', ApplicantResource::categoryForCertType('bachelor'));
+        $this->assertSame('R', ApplicantResource::categoryForCertType('rpl'));
+        $this->assertSame('F', ApplicantResource::categoryForCertType('open'));
+        $this->assertSame('D', ApplicantResource::categoryForCertType('avn'));
+        $this->assertSame('D', ApplicantResource::categoryForCertType('something-unknown'));
     }
 
-    public function testGetAcceptsApplicantModel()
+    public function test_resubmit_applicant_details_delegates_to_resubmit(): void
     {
-        $applicant = new Applicant($this->getTestApplicantData());
-
-        $this->expectException(\MBLogik\TCUAPIClient\Exceptions\TCUAPIException::class);
-
-        $this->resource->get($applicant);
-    }
-
-    public function testGetThrowsValidationExceptionForInvalidString()
-    {
-        $this->expectException(ValidationException::class);
-        $this->expectExceptionMessage('Request validation failed');
-
-        $this->resource->get('INVALID_FORMAT');
-    }
-
-    public function testGetThrowsValidationExceptionForInvalidApplicantModel()
-    {
-        $applicant = new Applicant([
-            'first_name' => 'John',
-            'surname' => 'Doe',
-            'gender' => 'M',
-            'nationality' => 'Tanzanian',
-            'year_of_birth' => 2000,
-            'applicant_category' => 'Government',
-            'form_four_index_number' => 'INVALID_FORMAT'
+        $this->resource->resubmitApplicantDetails([
+            'f4indexno' => 'S0123/0001/2023',
+            'f6indexno' => 'S0123/0001/2025',
+            'Gender' => 'M',
+            'Category' => 'A',
+            'SelectedProgrammes' => 'DM023',
         ]);
 
-        $this->expectException(ValidationException::class);
-        $this->expectExceptionMessage('Applicant validation failed');
-
-        $this->resource->get($applicant);
+        $this->assertStringEndsWith('/applicants/resubmit', (string) $this->http->requests[0]['url']);
     }
 
-    public function testGetAllAcceptsOptionalParameters()
+    public function test_download_helpers_reject_a_malformed_programme_code(): void
     {
-        $this->expectException(\MBLogik\TCUAPIClient\Exceptions\TCUAPIException::class);
+        $methods = ['getStatus', 'getConfirmed', 'getVerificationStatus', 'getPostgraduateTransferStatus'];
 
-        $this->resource->getAll('INST001', 1, 10);
-    }
+        foreach ($methods as $method) {
+            try {
+                $this->resource->{$method}('!!invalid!!');
+                $this->fail("Expected {$method}() to reject a malformed programme code.");
+            } catch (ValidationException $e) {
+                $this->assertStringContainsString('programme code', strtolower($e->getMessage()));
+            }
+        }
 
-    public function testGetAllAcceptsNullParameters()
-    {
-        $this->expectException(\MBLogik\TCUAPIClient\Exceptions\TCUAPIException::class);
-
-        $this->resource->getAll();
-    }
-
-    public function testGetAllThrowsValidationExceptionForInvalidInstitutionCode()
-    {
-        $this->expectException(ValidationException::class);
-        $this->expectExceptionMessage('Request validation failed');
-
-        $this->resource->getAll('INVALID@CODE');
-    }
-
-    public function testGetAllThrowsValidationExceptionForInvalidPage()
-    {
-        $this->expectException(ValidationException::class);
-        $this->expectExceptionMessage('Request validation failed');
-
-        $this->resource->getAll('INST001', 0);
-    }
-
-    public function testGetAllThrowsValidationExceptionForInvalidLimit()
-    {
-        $this->expectException(ValidationException::class);
-        $this->expectExceptionMessage('Request validation failed');
-
-        $this->resource->getAll('INST001', 1, 0);
-    }
-
-    public function testResourceUsesCorrectClient()
-    {
-        $this->assertSame($this->client, $this->resource->getClient());
-    }
-
-    public function testResourceHasCorrectName()
-    {
-        $this->assertEquals('applicants', $this->resource->getName());
-    }
-
-    public function testResourceHasCorrectBaseEndpoint()
-    {
-        $this->assertEquals('/applicants', $this->resource->getBaseEndpoint());
+        $this->assertSame([], $this->http->requests, 'No request should have been sent.');
     }
 }

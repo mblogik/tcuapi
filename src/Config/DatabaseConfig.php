@@ -27,14 +27,29 @@ class DatabaseConfig
     private string $database;
     private string $username;
     private string $password;
-    private int $port;
+    /**
+     * SQLite is file-based and has no port, so this is legitimately null for
+     * that driver — toArray() and the DSN builder already branch on null.
+     */
+    private ?int $port;
     private string $charset;
     private string $tablePrefix;
-    
+
+    /**
+     * PDO::ATTR_TIMEOUT, in seconds.
+     *
+     * DatabaseLogger has always read this via getConnectionTimeout(), but the
+     * accessor did not exist — so enabling database logging fatalled with
+     * "Call to undefined method" on every driver before a connection was ever
+     * attempted.
+     */
+    private int $connectionTimeout;
+
     public function __construct(array $config = [])
     {
         $this->driver = $config['driver'] ?? 'mysql';
         $this->host = $config['host'] ?? '127.0.0.1';
+        $this->connectionTimeout = (int) ($config['connection_timeout'] ?? 5);
         $this->database = $config['database'] ?? 'tcu_api_logs';
         $this->username = $config['username'] ?? ($this->driver === 'pgsql' ? 'postgres' : 'root');
         $this->password = $config['password'] ?? '';
@@ -125,9 +140,14 @@ class DatabaseConfig
         return $this->password;
     }
     
-    public function getPort(): int
+    public function getPort(): ?int
     {
         return $this->port;
+    }
+
+    public function getConnectionTimeout(): int
+    {
+        return $this->connectionTimeout;
     }
     
     public function getTablePrefix(): string

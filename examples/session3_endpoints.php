@@ -314,49 +314,6 @@ try {
     }
     
     // ==========================================
-    // ADDITIONAL TRANSFER OPERATIONS
-    // ==========================================
-    echo "6. ADDITIONAL TRANSFER OPERATIONS\n";
-    echo "=================================\n";
-    
-    try {
-        // Get transfer history for specific applicant
-        echo "Getting transfer history for applicant...\n";
-        $transferHistoryResponse = $client->transfers()->getTransferHistory('S0123456789');
-        echo "Response: " . json_encode($transferHistoryResponse, JSON_PRETTY_PRINT) . "\n\n";
-        
-        // Cancel a transfer request
-        echo "Cancelling a transfer request...\n";
-        $cancelResponse = $client->transfers()->cancelTransfer(
-            'INT_2025_001',
-            'Changed my mind about the transfer after further consideration'
-        );
-        echo "Response: " . json_encode($cancelResponse, JSON_PRETTY_PRINT) . "\n\n";
-        
-        // Process transfer history
-        if (isset($transferHistoryResponse['transfers']) && !empty($transferHistoryResponse['transfers'])) {
-            echo "Transfer History Summary for {$transferHistoryResponse['f4indexno']}:\n";
-            echo "=======================================================\n";
-            
-            foreach ($transferHistoryResponse['transfers'] as $transfer) {
-                echo "Transfer ID: {$transfer['transfer_id']}\n";
-                echo "Type: {$transfer['transfer_type']}\n";
-                echo "Status: {$transfer['status']}\n";
-                echo "Submitted: {$transfer['submitted_at']}\n";
-                if (isset($transfer['approved_at'])) {
-                    echo "Approved: {$transfer['approved_at']}\n";
-                }
-                echo "---\n";
-            }
-            echo "\n";
-        }
-        
-    } catch (ValidationException $e) {
-        echo "Validation Error: " . $e->getMessage() . "\n";
-        echo "Validation Errors: " . json_encode($e->getValidationErrors(), JSON_PRETTY_PRINT) . "\n\n";
-    }
-    
-    // ==========================================
     // ERROR HANDLING EXAMPLES
     // ==========================================
     echo "7. ERROR HANDLING EXAMPLES\n";

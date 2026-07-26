@@ -48,11 +48,18 @@ class ApplicantResource extends BaseResource
      * of its string values was then handed to the per-record validator as if
      * it were an applicant.
      *
-     * @param  array<mixed>  $applicantData
      * @return list<array<string, mixed>>
+     *
+     * @throws ValidationException when given anything that is not an array
      */
-    private static function normaliseApplicantList(array $applicantData): array
+    private static function normaliseApplicantList(mixed $applicantData): array
     {
+        if (! is_array($applicantData)) {
+            throw new ValidationException('Applicant data must be an array', [
+                sprintf('Expected an applicant record or a list of them; got %s', get_debug_type($applicantData)),
+            ]);
+        }
+
         if ($applicantData === []) {
             return [];
         }
@@ -333,12 +340,13 @@ class ApplicantResource extends BaseResource
             throw new ValidationException("Programme resubmission validation failed", $errors);
         }
         
-        // Prepare request parameters for XML generation
+        // Prepare request parameters for XML generation. Spec 3.6 spells the
+        // first name field `Firstname`, where 3.3 uses `firstname`.
         $requestParameters = [];
         foreach ($applicants as $applicant) {
-            $requestParameters[] = $this->prepareProgrammeSubmissionData($applicant);
+            $requestParameters[] = $this->prepareProgrammeSubmissionData($applicant, 'Firstname');
         }
-        
+
         return $this->client->makeRequest('/applicants/resubmit', $requestParameters);
     }
 
@@ -509,6 +517,7 @@ class ApplicantResource extends BaseResource
     private function prepareSelectionSubmissionData(array $applicant, bool $selected): array
     {
         $requestData = [
+            'firstname' => self::firstNameOf($applicant),
             'f4indexno' => $applicant['f4indexno'],
             'f6indexno' => $applicant['f6indexno'],
             'Gender' => $applicant['Gender'],
@@ -631,30 +640,52 @@ class ApplicantResource extends BaseResource
     /**
      * Prepare programme submission data for XML request
      */
-    private function prepareProgrammeSubmissionData(array $applicant): array
+    private function prepareProgrammeSubmissionData(array $applicant, string $firstNameKey = 'firstname'): array
     {
         $requestData = [
+            $firstNameKey => self::firstNameOf($applicant),
             'f4indexno' => $applicant['f4indexno'],
             'f6indexno' => $applicant['f6indexno'],
             'Gender' => $applicant['Gender'],
             'SelectedProgrammes' => $applicant['SelectedProgrammes'],
             'Category' => $applicant['Category']
         ];
-        
+
         // Add optional fields if provided
         $optionalFields = [
             'MobileNumber', 'OtherMobileNumber', 'EmailAddress', 'AdmissionStatus',
             'ProgrammeAdmitted', 'Reason', 'Nationality', 'Impairment', 'DateOfBirth',
             'NationalIdNumber', 'Otherf4indexno', 'Otherf6indexno'
         ];
-        
+
         foreach ($optionalFields as $field) {
             if (!empty($applicant[$field])) {
                 $requestData[$field] = $applicant[$field];
             }
         }
-        
+
         return $requestData;
+    }
+
+    /**
+     * Read the applicant's first name whichever way the caller spelled it.
+     *
+     * The specification is inconsistent — 3.3 calls the field `firstname`,
+     * 3.6 calls it `Firstname`, and 3.2 `FirstName` — and both payload builders
+     * used to omit it altogether, so the name was silently dropped from every
+     * programme submission even though the spec marks it mandatory.
+     *
+     * @param  array<string, mixed>  $applicant
+     */
+    private static function firstNameOf(array $applicant): string
+    {
+        foreach ($applicant as $key => $value) {
+            if (strtolower((string) $key) === 'firstname') {
+                return (string) $value;
+            }
+        }
+
+        return '';
     }
     
     /**

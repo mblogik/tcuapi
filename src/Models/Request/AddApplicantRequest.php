@@ -50,12 +50,18 @@ class AddApplicantRequest extends BaseRequest
         'disability_type'
     ];
     
+    /**
+     * form_four_index_number is deliberately absent: foreign applicants have no
+     * Tanzanian index number (spec 3.33 carries none), so requiring it here
+     * made this class's own forForeignApplicant() factory produce an object
+     * that could never validate. customValidation() applies the real,
+     * nationality-dependent rule instead.
+     */
     protected array $required = [
         'institution_code',
         'gender',
         'first_name',
         'surname',
-        'form_four_index_number',
         'nationality',
         'year_of_birth',
         'applicant_category'
@@ -362,7 +368,24 @@ class AddApplicantRequest extends BaseRequest
         if ($category && !in_array(strtolower($category), ['government', 'private', 'loan', 'scholarship'])) {
             $errors[] = 'Applicant category must be: government, private, loan, or scholarship';
         }
-        
+
+        // A Tanzanian applicant is identified to TCU by the form four index
+        // number; a foreign applicant has none (spec 3.33 identifies them by
+        // email address instead), so the requirement is nationality-dependent.
+        if (strtolower(trim((string) $this->getNationality())) === 'tanzanian' && !$this->getFormFourIndexNumber()) {
+            $errors[] = 'Local applicants must have form four index number';
+        }
+
+        // Date of birth, when supplied, must be an ISO-8601 calendar date.
+        $dateOfBirth = $this->getDateOfBirth();
+        if ($dateOfBirth) {
+            $parsed = \DateTimeImmutable::createFromFormat('!Y-m-d', $dateOfBirth);
+
+            if ($parsed === false || $parsed->format('Y-m-d') !== $dateOfBirth) {
+                $errors[] = 'Date of birth must be in format: YYYY-MM-DD';
+            }
+        }
+
         return $errors;
     }
 }

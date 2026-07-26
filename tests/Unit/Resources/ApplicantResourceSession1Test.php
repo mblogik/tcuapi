@@ -1,416 +1,250 @@
 <?php
 
+declare(strict_types=1);
+
 /**
  * TCU API Client - Applicant Resource Session 1 Unit Tests
- * 
- * Unit tests for Session 1 endpoints (3.1-3.3) of the ApplicantResource class.
- * Tests cover validation, request formatting, and response handling for
- * core applicant operations.
- * 
+ *
+ * Unit tests for spec 3.1 (check status), 3.2 (add applicant) and 3.3 (submit
+ * programme choices) on ApplicantResource.
+ *
+ * The previous revision of this file called a multi-argument API that does not
+ * exist — checkStatus($f4, $f6, $avn), add($f4, $data) and
+ * submitProgrammeChoices($f4, $programmes, $contactDetails) — and expected an
+ * <operation> element in the payload that appears nowhere in the
+ * specification. The real methods take a single applicant record, or a list of
+ * them, because TCU's payloads are flat field maps with one
+ * <RequestParameters> block per applicant. Those tests are replaced with the
+ * real contract.
+ *
  * @package    MBLogik\TCUAPIClient\Tests\Unit\Resources
- * @author     Ombeni Aidani <developer@mblogik.com>
- * @company    MBLogik
- * @date       2025-01-09
- * @version    1.0.0
  * @license    MIT
- * 
- * @purpose    Unit tests for Session 1 ApplicantResource endpoints
  */
 
 namespace MBLogik\TCUAPIClient\Tests\Unit\Resources;
 
-use MBLogik\TCUAPIClient\Resources\ApplicantResource;
 use MBLogik\TCUAPIClient\Client\TCUAPIClient;
-use MBLogik\TCUAPIClient\Config\Configuration;
 use MBLogik\TCUAPIClient\Exceptions\ValidationException;
-use PHPUnit\Framework\TestCase;
-use PHPUnit\Framework\MockObject\MockObject;
+use MBLogik\TCUAPIClient\Resources\ApplicantResource;
+use MBLogik\TCUAPIClient\Tests\Support\FakeHttpClient;
+use MBLogik\TCUAPIClient\Tests\TestCase;
 
 class ApplicantResourceSession1Test extends TestCase
 {
     private ApplicantResource $resource;
-    private MockObject $mockClient;
-    private Configuration $config;
-    
+
+    private FakeHttpClient $http;
+
     protected function setUp(): void
     {
-        // Create mock configuration
-        $this->config = new Configuration([
-            'username' => 'test_user',
-            'security_token' => 'test_token',
-            'base_url' => 'https://api.tcu.go.tz',
-            'timeout' => 30
-        ]);
-        
-        // Create mock client
-        $this->mockClient = $this->createMock(TCUAPIClient::class);
-        $this->mockClient->method('getConfig')->willReturn($this->config);
-        
-        // Create resource instance
-        $this->resource = new ApplicantResource($this->mockClient);
+        parent::setUp();
+
+        $this->http = new FakeHttpClient();
+        $client = new TCUAPIClient($this->getTestConfiguration(), $this->http);
+        $this->resource = $client->applicants();
     }
-    
+
     /**
-     * Test 3.1: Check Applicant Status - Valid F4 Index Number
+     * @param  array<string, string>  $overrides
+     * @return array<string, string>
      */
+    private function applicant(array $overrides = []): array
+    {
+        return array_merge([
+            'f4indexno' => 'S0123/0001/2023',
+            'f6indexno' => 'S0123/0001/2025',
+            'Gender' => 'M',
+            'Category' => 'A',
+        ], $overrides);
+    }
+
+    /* ---------------------------------------------------------------- 3.1 */
+
     public function testCheckStatusWithValidF4IndexNumber(): void
     {
-        $f4indexno = 'S0123456789';
-        $expectedResponse = [
-            'status_code' => 200,
-            'status_description' => 'Success',
-            'f4indexno' => $f4indexno,
-            'applicant_status' => 'eligible'
-        ];
-        
-        $this->mockClient->expects($this->once())
-            ->method('makeRequest')
-            ->with(
-                '/applicants/checkStatus',
-                [
-                    'f4indexno' => $f4indexno,
-                    'operation' => 'checkStatus'
-                ],
-                'POST'
-            )
-            ->willReturn($expectedResponse);
-        
-        $result = $this->resource->checkStatus($f4indexno);
-        
-        $this->assertEquals($expectedResponse, $result);
+        $this->http->addResponse(
+            '/applicants/checkStatus',
+            '<Response><ResponseParameters><f4indexno>S0123/0001/2023</f4indexno>'
+            .'<StatusCode>202</StatusCode><StatusDescription>CLEAR</StatusDescription>'
+            .'</ResponseParameters></Response>'
+        );
+
+        $response = $this->resource->checkStatus('S0123/0001/2023');
+
+        $this->assertStringEndsWith('/applicants/checkStatus', (string) $this->http->requests[0]['url']);
+        $this->assertSame('202', (string) $response->getStatusCode());
     }
-    
-    /**
-     * Test 3.1: Check Applicant Status - With F6 Index Number
-     */
-    public function testCheckStatusWithF6IndexNumber(): void
+
+    public function testCheckStatusWithMultipleIndexNumbers(): void
     {
-        $f4indexno = 'S0123456789';
-        $f6indexno = 'S0123456790';
-        $expectedResponse = [
-            'status_code' => 200,
-            'status_description' => 'Success',
-            'f4indexno' => $f4indexno,
-            'f6indexno' => $f6indexno,
-            'applicant_status' => 'eligible'
-        ];
-        
-        $this->mockClient->expects($this->once())
-            ->method('makeRequest')
-            ->with(
-                '/applicants/checkStatus',
-                [
-                    'f4indexno' => $f4indexno,
-                    'f6indexno' => $f6indexno,
-                    'operation' => 'checkStatus'
-                ],
-                'POST'
-            )
-            ->willReturn($expectedResponse);
-        
-        $result = $this->resource->checkStatus($f4indexno, $f6indexno);
-        
-        $this->assertEquals($expectedResponse, $result);
+        $responses = $this->resource->checkStatus(['S0123/0001/2023', 'S0124/0002/2023']);
+
+        $this->assertIsArray($responses);
+        $this->assertCount(2, $responses);
     }
-    
-    /**
-     * Test 3.1: Check Applicant Status - With AVN
-     */
-    public function testCheckStatusWithAVN(): void
-    {
-        $f4indexno = 'S0123456789';
-        $avn = 'AVN123456';
-        $expectedResponse = [
-            'status_code' => 200,
-            'status_description' => 'Success',
-            'f4indexno' => $f4indexno,
-            'avn' => $avn,
-            'applicant_status' => 'eligible'
-        ];
-        
-        $this->mockClient->expects($this->once())
-            ->method('makeRequest')
-            ->with(
-                '/applicants/checkStatus',
-                [
-                    'f4indexno' => $f4indexno,
-                    'avn' => $avn,
-                    'operation' => 'checkStatus'
-                ],
-                'POST'
-            )
-            ->willReturn($expectedResponse);
-        
-        $result = $this->resource->checkStatus($f4indexno, null, $avn);
-        
-        $this->assertEquals($expectedResponse, $result);
-    }
-    
-    /**
-     * Test 3.1: Check Applicant Status - Invalid F4 Index Number
-     */
+
     public function testCheckStatusWithInvalidF4IndexNumber(): void
     {
         $this->expectException(ValidationException::class);
         $this->expectExceptionMessage('Invalid F4 Index Number format');
-        
+
         $this->resource->checkStatus('invalid_f4');
     }
-    
-    /**
-     * Test 3.1: Check Applicant Status - Invalid F6 Index Number
-     */
-    public function testCheckStatusWithInvalidF6IndexNumber(): void
+
+    public function testCheckStatusReportsThePositionOfEachInvalidIndexNumber(): void
+    {
+        try {
+            $this->resource->checkStatus(['S0123/0001/2023', 'invalid_f4']);
+            $this->fail('Expected a ValidationException.');
+        } catch (ValidationException $e) {
+            $this->assertStringContainsString('position 1', implode(' ', $e->getErrors()));
+        }
+
+        $this->assertSame([], $this->http->requests);
+    }
+
+    public function testCheckStatusRejectsANonStringNonArrayArgument(): void
     {
         $this->expectException(ValidationException::class);
-        $this->expectExceptionMessage('Invalid F6 Index Number format');
-        
-        $this->resource->checkStatus('S0123456789', 'invalid_f6');
+
+        $this->resource->checkStatus(null);
     }
-    
-    /**
-     * Test 3.1: Check Applicant Status - Invalid AVN
-     */
-    public function testCheckStatusWithInvalidAVN(): void
-    {
-        $this->expectException(ValidationException::class);
-        $this->expectExceptionMessage('Invalid AVN format');
-        
-        $this->resource->checkStatus('S0123456789', null, 'invalid_avn');
-    }
-    
-    /**
-     * Test 3.2: Add Applicant - Valid Data
-     */
+
+    /* ---------------------------------------------------------------- 3.2 */
+
     public function testAddApplicantWithValidData(): void
     {
-        $applicantData = [
-            'firstname' => 'John',
-            'middlename' => 'Michael',
-            'surname' => 'Doe',
-            'gender' => 'M',
-            'f4indexno' => 'S0123456789',
-            'f6indexno' => 'S0123456790',
-            'nationality' => 'Tanzanian',
-            'year' => 2000,
-            'applicant_category' => 'Government',
-            'institution_code' => 'INST001',
-            'email' => 'john.doe@example.com',
-            'phone' => '+255712345678'
-        ];
-        
-        $expectedResponse = [
-            'status_code' => 200,
-            'status_description' => 'Applicant added successfully',
-            'f4indexno' => 'S0123456789'
-        ];
-        
-        $this->mockClient->expects($this->once())
-            ->method('makeRequest')
-            ->with(
-                '/applicants/add',
-                [
-                    'operation' => 'addApplicant',
-                    'applicant' => $applicantData
-                ],
-                'POST'
-            )
-            ->willReturn($expectedResponse);
-        
-        $result = $this->resource->add($applicantData);
-        
-        $this->assertEquals($expectedResponse, $result);
+        $this->resource->add($this->applicant());
+
+        $body = (string) $this->http->requests[0]['body'];
+
+        $this->assertStringEndsWith('/applicants/add', (string) $this->http->requests[0]['url']);
+        $this->assertStringContainsString('<f4indexno>S0123/0001/2023</f4indexno>', $body);
+        $this->assertStringContainsString('<f6indexno>S0123/0001/2025</f6indexno>', $body);
+        $this->assertStringContainsString('<Gender>M</Gender>', $body);
+        $this->assertStringContainsString('<Category>A</Category>', $body);
+        $this->assertStringNotContainsString('<operation>', $body);
     }
-    
-    /**
-     * Test 3.2: Add Applicant - Missing Required Fields
-     */
+
+    public function testAddApplicantCarriesTheOptionalOtherIndexNumbers(): void
+    {
+        $this->resource->add($this->applicant([
+            'Otherf4indexno' => 'S0123/0009/2020',
+            'Otherf6indexno' => 'S0123/0009/2022',
+        ]));
+
+        $body = (string) $this->http->requests[0]['body'];
+
+        $this->assertStringContainsString('<Otherf4indexno>S0123/0009/2020</Otherf4indexno>', $body);
+        $this->assertStringContainsString('<Otherf6indexno>S0123/0009/2022</Otherf6indexno>', $body);
+    }
+
     public function testAddApplicantWithMissingRequiredFields(): void
     {
-        $applicantData = [
-            'firstname' => 'John',
-            'middlename' => 'Michael'
-            // Missing surname, gender, f4indexno, etc.
-        ];
-        
-        $this->expectException(ValidationException::class);
-        $this->expectExceptionMessage('Required fields missing');
-        
-        $this->resource->add($applicantData);
+        try {
+            $this->resource->add(['f4indexno' => 'S0123/0001/2023']);
+            $this->fail('Expected a ValidationException.');
+        } catch (ValidationException $e) {
+            $errors = implode(' ', $e->getErrors());
+
+            $this->assertStringContainsString('f6indexno', $errors);
+            $this->assertStringContainsString('Gender', $errors);
+            $this->assertStringContainsString('Category', $errors);
+        }
+
+        $this->assertSame([], $this->http->requests);
     }
-    
-    /**
-     * Test 3.2: Add Applicant - Invalid Email
-     */
-    public function testAddApplicantWithInvalidEmail(): void
+
+    public function testAddApplicantWithInvalidF4IndexNumber(): void
     {
-        $applicantData = [
-            'firstname' => 'John',
-            'middlename' => 'Michael',
-            'surname' => 'Doe',
-            'gender' => 'M',
-            'f4indexno' => 'S0123456789',
-            'applicant_category' => 'Government',
-            'institution_code' => 'INST001',
-            'email' => 'invalid-email'
-        ];
-        
         $this->expectException(ValidationException::class);
-        $this->expectExceptionMessage('Invalid email format');
-        
-        $this->resource->add($applicantData);
+        $this->expectExceptionMessage('Invalid F4 index number format');
+
+        $this->resource->add($this->applicant(['f4indexno' => 'S0123456789']));
     }
-    
-    /**
-     * Test 3.2: Add Applicant - Invalid Phone Number
-     */
-    public function testAddApplicantWithInvalidPhoneNumber(): void
+
+    public function testAddApplicantWithInvalidGender(): void
     {
-        $applicantData = [
-            'firstname' => 'John',
-            'middlename' => 'Michael',
-            'surname' => 'Doe',
-            'gender' => 'M',
-            'f4indexno' => 'S0123456789',
-            'applicant_category' => 'Government',
-            'institution_code' => 'INST001',
-            'phone' => 'invalid-phone'
-        ];
-        
         $this->expectException(ValidationException::class);
-        $this->expectExceptionMessage('Invalid phone number format');
-        
-        $this->resource->add($applicantData);
+        $this->expectExceptionMessage("Must be 'M' or 'F'");
+
+        $this->resource->add($this->applicant(['Gender' => 'X']));
     }
-    
-    /**
-     * Test 3.3: Submit Programme Choices - Valid Data
-     */
+
+    public function testAddApplicantWithInvalidCategory(): void
+    {
+        $this->expectException(ValidationException::class);
+        $this->expectExceptionMessage('Invalid Category');
+
+        $this->resource->add($this->applicant(['Category' => 'Z']));
+    }
+
+    public function testAddApplicantAcceptsAListOfApplicants(): void
+    {
+        $this->resource->add([
+            $this->applicant(),
+            $this->applicant(['f4indexno' => 'S0124/0002/2023', 'Gender' => 'F']),
+        ]);
+
+        $this->assertSame(2, substr_count((string) $this->http->requests[0]['body'], '<RequestParameters>'));
+    }
+
+    public function testAddApplicantRejectsANonArrayArgument(): void
+    {
+        $this->expectException(ValidationException::class);
+        $this->expectExceptionMessage('Applicant data must be an array');
+
+        $this->resource->add('S0123/0001/2023');
+    }
+
+    /* ---------------------------------------------------------------- 3.3 */
+
     public function testSubmitProgrammeChoicesWithValidData(): void
     {
-        $f4indexno = 'S0123456789';
-        $programmeChoices = [
-            [
-                'programme_code' => 'PROG001',
-                'priority' => 1
-            ],
-            [
-                'programme_code' => 'PROG002',
-                'priority' => 2
-            ]
-        ];
-        $contactDetails = [
-            'mobile' => '+255712345678',
-            'email' => 'john.doe@example.com'
-        ];
-        $additionalData = [
-            'admission_status' => 'selected',
-            'programme_of_admission' => 'PROG001'
-        ];
-        
-        $expectedResponse = [
-            'status_code' => 200,
-            'status_description' => 'Programme choices submitted successfully',
-            'f4indexno' => $f4indexno
-        ];
-        
-        $this->mockClient->expects($this->once())
-            ->method('makeRequest')
-            ->with(
-                '/applicants/submitProgramme',
-                [
-                    'operation' => 'submitProgrammeChoices',
-                    'f4indexno' => $f4indexno,
-                    'programme_choices' => $programmeChoices,
-                    'contact_details' => $contactDetails,
-                    'additional_data' => $additionalData
-                ],
-                'POST'
-            )
-            ->willReturn($expectedResponse);
-        
-        $result = $this->resource->submitProgrammeChoices($f4indexno, $programmeChoices, $contactDetails, $additionalData);
-        
-        $this->assertEquals($expectedResponse, $result);
+        $this->resource->submitProgrammeChoices($this->applicant([
+            'SelectedProgrammes' => 'DM023,DM024',
+        ]));
+
+        $body = (string) $this->http->requests[0]['body'];
+
+        $this->assertStringEndsWith('/applicants/submitProgramme', (string) $this->http->requests[0]['url']);
+        $this->assertStringContainsString('<SelectedProgrammes>DM023,DM024</SelectedProgrammes>', $body);
     }
-    
-    /**
-     * Test 3.3: Submit Programme Choices - Invalid F4 Index Number
-     */
+
     public function testSubmitProgrammeChoicesWithInvalidF4IndexNumber(): void
     {
         $this->expectException(ValidationException::class);
-        $this->expectExceptionMessage('Invalid F4 Index Number format');
-        
-        $this->resource->submitProgrammeChoices('invalid_f4', [], []);
+        $this->expectExceptionMessage('Invalid F4 index number format');
+
+        $this->resource->submitProgrammeChoices($this->applicant([
+            'f4indexno' => 'S0123456789',
+            'SelectedProgrammes' => 'DM023',
+        ]));
     }
-    
-    /**
-     * Test 3.3: Submit Programme Choices - Invalid Programme Data
-     */
-    public function testSubmitProgrammeChoicesWithInvalidProgrammeData(): void
+
+    public function testSubmitProgrammeChoicesWithInvalidProgrammeCode(): void
     {
-        $f4indexno = 'S0123456789';
-        $programmeChoices = [
-            [
-                'programme_code' => 'PROG001'
-                // Missing priority
-            ]
-        ];
-        $contactDetails = [
-            'mobile' => '+255712345678',
-            'email' => 'john.doe@example.com'
-        ];
-        
         $this->expectException(ValidationException::class);
-        $this->expectExceptionMessage('Programme choice 1');
-        
-        $this->resource->submitProgrammeChoices($f4indexno, $programmeChoices, $contactDetails);
+        $this->expectExceptionMessage('Invalid programme code format');
+
+        $this->resource->submitProgrammeChoices($this->applicant([
+            'SelectedProgrammes' => 'DM023,not-a-code',
+        ]));
     }
-    
-    /**
-     * Test 3.3: Submit Programme Choices - Invalid Email in Contact Details
-     */
-    public function testSubmitProgrammeChoicesWithInvalidEmailInContactDetails(): void
+
+    public function testSubmitProgrammeChoicesRequiresSelectedProgrammes(): void
     {
-        $f4indexno = 'S0123456789';
-        $programmeChoices = [
-            [
-                'programme_code' => 'PROG001',
-                'priority' => 1
-            ]
-        ];
-        $contactDetails = [
-            'mobile' => '+255712345678',
-            'email' => 'invalid-email'
-        ];
-        
         $this->expectException(ValidationException::class);
-        $this->expectExceptionMessage('Invalid email format');
-        
-        $this->resource->submitProgrammeChoices($f4indexno, $programmeChoices, $contactDetails);
+        $this->expectExceptionMessage('SelectedProgrammes');
+
+        $this->resource->submitProgrammeChoices($this->applicant());
     }
-    
-    /**
-     * Test 3.3: Submit Programme Choices - Invalid Mobile in Contact Details
-     */
-    public function testSubmitProgrammeChoicesWithInvalidMobileInContactDetails(): void
+
+    public function testSubmitProgrammeChoicesRejectsANonArrayArgument(): void
     {
-        $f4indexno = 'S0123456789';
-        $programmeChoices = [
-            [
-                'programme_code' => 'PROG001',
-                'priority' => 1
-            ]
-        ];
-        $contactDetails = [
-            'mobile' => 'invalid-mobile',
-            'email' => 'john.doe@example.com'
-        ];
-        
         $this->expectException(ValidationException::class);
-        $this->expectExceptionMessage('Invalid mobile number format');
-        
-        $this->resource->submitProgrammeChoices($f4indexno, $programmeChoices, $contactDetails);
+        $this->expectExceptionMessage('Applicant data must be an array');
+
+        $this->resource->submitProgrammeChoices('S0123/0001/2023');
     }
 }

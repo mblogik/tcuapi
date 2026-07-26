@@ -56,37 +56,50 @@ class ApplicantResourceSession2Test extends TestCase
     public function testResubmitApplicantWithValidData(): void
     {
         $applicantData = [
-            'f4indexno' => 'S0123456789',
+            'f4indexno' => 'S0123/0001/2023',
+            'f6indexno' => 'S0123/0001/2025',
             'firstname' => 'John',
-            'middlename' => 'Michael',
-            'surname' => 'Doe',
-            'gender' => 'M',
-            'email' => 'john.doe@example.com',
-            'phone' => '+255712345678',
-            'nationality' => 'Tanzanian',
-            'applicant_category' => 'Government'
+            'Gender' => 'M',
+            'Category' => 'A',
+            'SelectedProgrammes' => 'DM023',
+            'EmailAddress' => 'john.doe@example.com',
+            'MobileNumber' => '0712345678',
+            'Nationality' => 'Tanzanian',
         ];
-        
+
         $expectedResponse = [
             'status_code' => 200,
             'status_description' => 'Applicant details resubmitted successfully',
-            'f4indexno' => 'S0123456789'
+            'f4indexno' => 'S0123/0001/2023'
         ];
-        
+
+        // The client emits the spec's own field set, so the outgoing payload is
+        // not a passthrough of the caller's array: spec 3.6 names the first
+        // name field `Firstname`, and TCU defines no middlename or surname on
+        // this endpoint.
+        $expectedPayload = [[
+            'Firstname' => 'John',
+            'f4indexno' => 'S0123/0001/2023',
+            'f6indexno' => 'S0123/0001/2025',
+            'Gender' => 'M',
+            'SelectedProgrammes' => 'DM023',
+            'Category' => 'A',
+            'MobileNumber' => '0712345678',
+            'EmailAddress' => 'john.doe@example.com',
+            'Nationality' => 'Tanzanian',
+        ]];
+
         $this->mockClient->expects($this->once())
             ->method('makeRequest')
             ->with(
                 '/applicants/resubmit',
-                [
-                    'operation' => 'resubmitApplicant',
-                    'applicant' => $applicantData
-                ],
+                $expectedPayload,
                 'POST'
             )
             ->willReturn($expectedResponse);
-        
+
         $result = $this->resource->resubmitApplicantDetails($applicantData);
-        
+
         $this->assertEquals($expectedResponse, $result);
     }
     
@@ -114,16 +127,19 @@ class ApplicantResourceSession2Test extends TestCase
     public function testResubmitApplicantWithInvalidEmail(): void
     {
         $applicantData = [
-            'f4indexno' => 'S0123456789',
+            'f4indexno' => 'S0123/0001/2023',
             'firstname' => 'John',
             'middlename' => 'Michael',
             'surname' => 'Doe',
-            'gender' => 'M',
-            'email' => 'invalid-email'
+            'f6indexno' => 'S0123/0001/2025',
+            'Gender' => 'M',
+            'Category' => 'A',
+            'SelectedProgrammes' => 'DM023',
+            'EmailAddress' => 'invalid-email'
         ];
         
         $this->expectException(ValidationException::class);
-        $this->expectExceptionMessage('Invalid email format');
+        $this->expectExceptionMessage('Invalid email address format');
         
         $this->resource->resubmitApplicantDetails($applicantData);
     }
@@ -134,16 +150,19 @@ class ApplicantResourceSession2Test extends TestCase
     public function testResubmitApplicantWithInvalidPhoneNumber(): void
     {
         $applicantData = [
-            'f4indexno' => 'S0123456789',
+            'f4indexno' => 'S0123/0001/2023',
             'firstname' => 'John',
             'middlename' => 'Michael',
             'surname' => 'Doe',
-            'gender' => 'M',
-            'phone' => 'invalid-phone'
+            'f6indexno' => 'S0123/0001/2025',
+            'Gender' => 'M',
+            'Category' => 'A',
+            'SelectedProgrammes' => 'DM023',
+            'MobileNumber' => 'invalid-phone'
         ];
-        
+
         $this->expectException(ValidationException::class);
-        $this->expectExceptionMessage('Invalid phone number format');
+        $this->expectExceptionMessage('Invalid mobile number format');
         
         $this->resource->resubmitApplicantDetails($applicantData);
     }
@@ -153,14 +172,14 @@ class ApplicantResourceSession2Test extends TestCase
      */
     public function testGetAdmittedApplicantsWithValidProgrammeCode(): void
     {
-        $programmeCode = 'PROG001';
+        $programmeCode = 'DM023';
         $expectedResponse = [
             'status_code' => 200,
             'status_description' => 'Admitted applicants retrieved successfully',
             'ProgrammeCode' => $programmeCode,
             'applicants' => [
                 [
-                    'f4indexno' => 'S0123456789',
+                    'f4indexno' => 'S0123/0001/2023',
                     'firstname' => 'John',
                     'surname' => 'Doe',
                     'admission_status' => 'admitted'
@@ -177,7 +196,7 @@ class ApplicantResourceSession2Test extends TestCase
         $this->mockClient->expects($this->once())
             ->method('makeRequest')
             ->with(
-                '/applicants/getAdmitted',
+                '/admission/getAdmitted',
                 [
                     'ProgrammeCode' => $programmeCode
                 ],
@@ -217,14 +236,14 @@ class ApplicantResourceSession2Test extends TestCase
      */
     public function testGetApplicantStatusWithValidProgrammeCode(): void
     {
-        $programmeCode = 'PROG001';
+        $programmeCode = 'DM023';
         $expectedResponse = [
             'status_code' => 200,
             'status_description' => 'Applicant status retrieved successfully',
             'ProgrammeCode' => $programmeCode,
             'applicants' => [
                 [
-                    'f4indexno' => 'S0123456789',
+                    'f4indexno' => 'S0123/0001/2023',
                     'firstname' => 'John',
                     'surname' => 'Doe',
                     'admission_status' => 'selected',
@@ -284,19 +303,20 @@ class ApplicantResourceSession2Test extends TestCase
     public function testResubmitApplicantResponseStructure(): void
     {
         $applicantData = [
-            'f4indexno' => 'S0123456789',
+            'f4indexno' => 'S0123/0001/2023',
+            'f6indexno' => 'S0123/0001/2025',
             'firstname' => 'John',
-            'middlename' => 'Michael',
-            'surname' => 'Doe',
-            'gender' => 'M',
-            'email' => 'john.doe@updated.com',
-            'phone' => '+255712345678'
+            'Gender' => 'M',
+            'Category' => 'A',
+            'SelectedProgrammes' => 'DM023',
+            'EmailAddress' => 'john.doe@updated.com',
+            'MobileNumber' => '0712345678'
         ];
-        
+
         $expectedResponse = [
             'status_code' => 200,
             'status_description' => 'Applicant details resubmitted successfully',
-            'f4indexno' => 'S0123456789',
+            'f4indexno' => 'S0123/0001/2023',
             'updated_fields' => ['email'],
             'updated_at' => '2025-01-09 14:30:00'
         ];
@@ -310,7 +330,7 @@ class ApplicantResourceSession2Test extends TestCase
         $this->assertIsArray($result);
         $this->assertEquals(200, $result['status_code']);
         $this->assertEquals('Applicant details resubmitted successfully', $result['status_description']);
-        $this->assertEquals('S0123456789', $result['f4indexno']);
+        $this->assertEquals('S0123/0001/2023', $result['f4indexno']);
     }
     
     /**
@@ -342,14 +362,14 @@ class ApplicantResourceSession2Test extends TestCase
      */
     public function testGetApplicantStatusWithMultipleStatuses(): void
     {
-        $programmeCode = 'PROG001';
+        $programmeCode = 'DM023';
         $expectedResponse = [
             'status_code' => 200,
             'status_description' => 'Applicant status retrieved successfully',
             'ProgrammeCode' => $programmeCode,
             'applicants' => [
                 [
-                    'f4indexno' => 'S0123456789',
+                    'f4indexno' => 'S0123/0001/2023',
                     'admission_status' => 'selected',
                     'confirmation_status' => 'confirmed'
                 ],

@@ -1,286 +1,205 @@
 <?php
 
+declare(strict_types=1);
+
 /**
  * TCU API Client - Admission Resource Session 1 Unit Tests
- * 
- * Unit tests for Session 1 endpoints (3.4-3.5) of the AdmissionResource class.
- * Tests cover validation, request formatting, and response handling for
- * admission confirmation operations.
- * 
+ *
+ * Unit tests for spec 3.4 (Confirm Applicant Selection) and 3.5 (Unconfirm
+ * Admission) on AdmissionResource.
+ *
+ * The previous revision treated unconfirm()'s second argument as a free-text
+ * reason and expected a "Reason for unconfirming is required" rule. Spec 3.5
+ * takes a ConfirmationCode — the literal string "REJECT" releases a previously
+ * confirmed admission — and defines no reason field. The fixtures also used
+ * index numbers like 'S0123456789', which the client correctly rejects.
+ *
  * @package    MBLogik\TCUAPIClient\Tests\Unit\Resources
- * @author     Ombeni Aidani <developer@mblogik.com>
- * @company    MBLogik
- * @date       2025-01-09
- * @version    1.0.0
  * @license    MIT
- * 
- * @purpose    Unit tests for Session 1 AdmissionResource endpoints
  */
 
 namespace MBLogik\TCUAPIClient\Tests\Unit\Resources;
 
-use MBLogik\TCUAPIClient\Resources\AdmissionResource;
 use MBLogik\TCUAPIClient\Client\TCUAPIClient;
-use MBLogik\TCUAPIClient\Config\Configuration;
 use MBLogik\TCUAPIClient\Exceptions\ValidationException;
-use PHPUnit\Framework\TestCase;
-use PHPUnit\Framework\MockObject\MockObject;
+use MBLogik\TCUAPIClient\Resources\AdmissionResource;
+use MBLogik\TCUAPIClient\Tests\Support\FakeHttpClient;
+use MBLogik\TCUAPIClient\Tests\TestCase;
 
 class AdmissionResourceSession1Test extends TestCase
 {
+    private const F4_INDEX = 'S0123/0001/2023';
+
+    private const CONFIRMATION_CODE = 'CONF123456';
+
     private AdmissionResource $resource;
-    private MockObject $mockClient;
-    private Configuration $config;
-    
+
+    private FakeHttpClient $http;
+
     protected function setUp(): void
     {
-        // Create mock configuration
-        $this->config = new Configuration([
-            'username' => 'test_user',
-            'security_token' => 'test_token',
-            'base_url' => 'https://api.tcu.go.tz',
-            'timeout' => 30
-        ]);
-        
-        // Create mock client
-        $this->mockClient = $this->createMock(TCUAPIClient::class);
-        $this->mockClient->method('getConfig')->willReturn($this->config);
-        
-        // Create resource instance
-        $this->resource = new AdmissionResource($this->mockClient);
+        parent::setUp();
+
+        $this->http = new FakeHttpClient();
+        $client = new TCUAPIClient($this->getTestConfiguration(), $this->http);
+        $this->resource = $client->admissions();
     }
-    
-    /**
-     * Test 3.4: Confirm Applicant Selection - Valid Data
-     */
+
+    private function respondTo(string $path, string $statusCode, string $description): void
+    {
+        $this->http->addResponse(
+            $path,
+            '<Response><ResponseParameters><f4indexno>'.self::F4_INDEX.'</f4indexno>'
+            .'<StatusCode>'.$statusCode.'</StatusCode>'
+            .'<StatusDescription>'.$description.'</StatusDescription>'
+            .'</ResponseParameters></Response>'
+        );
+    }
+
+    /* ---------------------------------------------------------------- 3.4 */
+
     public function testConfirmAdmissionWithValidData(): void
     {
-        $f4indexno = 'S0123456789';
-        $confirmationCode = 'CONF123ABC';
-        $expectedResponse = [
-            'status_code' => 200,
-            'status_description' => 'Admission confirmed successfully',
-            'f4indexno' => $f4indexno,
-            'confirmation_code' => $confirmationCode
-        ];
-        
-        $this->mockClient->expects($this->once())
-            ->method('makeRequest')
-            ->with(
-                '/admission/confirm',
-                [
-                    'operation' => 'confirmAdmission',
-                    'f4indexno' => $f4indexno,
-                    'confirmation_code' => $confirmationCode
-                ],
-                'POST'
-            )
-            ->willReturn($expectedResponse);
-        
-        $result = $this->resource->confirm($f4indexno, $confirmationCode);
-        
-        $this->assertEquals($expectedResponse, $result);
+        $this->respondTo('/admission/confirm', '212', 'CONFIRMED SUCCESSFUL');
+
+        $response = $this->resource->confirm(self::F4_INDEX, self::CONFIRMATION_CODE);
+
+        $body = (string) $this->http->requests[0]['body'];
+
+        $this->assertStringEndsWith('/admission/confirm', (string) $this->http->requests[0]['url']);
+        $this->assertStringContainsString('<f4indexno>'.self::F4_INDEX.'</f4indexno>', $body);
+        $this->assertStringContainsString('<ConfirmationCode>'.self::CONFIRMATION_CODE.'</ConfirmationCode>', $body);
+        $this->assertSame('212', (string) $response->getStatusCode());
     }
-    
-    /**
-     * Test 3.4: Confirm Applicant Selection - Invalid F4 Index Number
-     */
+
+    public function testConfirmAdmissionSuccessResponseStructure(): void
+    {
+        $this->respondTo('/admission/confirm', '212', 'CONFIRMED SUCCESSFUL');
+
+        $response = $this->resource->confirm(self::F4_INDEX, self::CONFIRMATION_CODE);
+
+        $this->assertSame(self::CONFIRMATION_CODE, $response->getConfirmationCode());
+    }
+
+    public function testConfirmAdmissionWithLongConfirmationCode(): void
+    {
+        $longCode = str_repeat('A1', 12);
+
+        $this->resource->confirm(self::F4_INDEX, $longCode);
+
+        $this->assertStringContainsString(
+            '<ConfirmationCode>'.$longCode.'</ConfirmationCode>',
+            (string) $this->http->requests[0]['body']
+        );
+    }
+
     public function testConfirmAdmissionWithInvalidF4IndexNumber(): void
     {
         $this->expectException(ValidationException::class);
         $this->expectExceptionMessage('Invalid F4 Index Number format');
-        
-        $this->resource->confirm('invalid_f4', 'CONF123ABC');
+
+        $this->resource->confirm('invalid_f4', self::CONFIRMATION_CODE);
     }
-    
-    /**
-     * Test 3.4: Confirm Applicant Selection - Invalid Confirmation Code
-     */
+
     public function testConfirmAdmissionWithInvalidConfirmationCode(): void
     {
         $this->expectException(ValidationException::class);
         $this->expectExceptionMessage('Invalid confirmation code format');
-        
-        $this->resource->confirm('S0123456789', 'invalid_code');
+
+        $this->resource->confirm(self::F4_INDEX, 'has spaces');
     }
-    
-    /**
-     * Test 3.4: Confirm Applicant Selection - Empty Confirmation Code
-     */
+
     public function testConfirmAdmissionWithEmptyConfirmationCode(): void
     {
         $this->expectException(ValidationException::class);
         $this->expectExceptionMessage('Invalid confirmation code format');
-        
-        $this->resource->confirm('S0123456789', '');
+
+        $this->resource->confirm(self::F4_INDEX, '');
     }
-    
-    /**
-     * Test 3.5: Unconfirm Admission - Valid Data
-     */
+
+    public function testConfirmAdmissionSendsNothingWhenValidationFails(): void
+    {
+        try {
+            $this->resource->confirm('invalid_f4', '');
+            $this->fail('Expected a ValidationException.');
+        } catch (ValidationException $e) {
+            $this->assertCount(2, $e->getErrors());
+        }
+
+        $this->assertSame([], $this->http->requests);
+    }
+
+    /* ---------------------------------------------------------------- 3.5 */
+
     public function testUnconfirmAdmissionWithValidData(): void
     {
-        $f4indexno = 'S0123456789';
-        $reason = 'Changed mind, want to attend different institution';
-        $expectedResponse = [
-            'status_code' => 200,
-            'status_description' => 'Admission unconfirmed successfully',
-            'f4indexno' => $f4indexno,
-            'reason' => $reason
-        ];
-        
-        $this->mockClient->expects($this->once())
-            ->method('makeRequest')
-            ->with(
-                '/admission/unconfirm',
-                [
-                    'operation' => 'unconfirmAdmission',
-                    'f4indexno' => $f4indexno,
-                    'reason' => $reason
-                ],
-                'POST'
-            )
-            ->willReturn($expectedResponse);
-        
-        $result = $this->resource->unconfirm($f4indexno, $reason);
-        
-        $this->assertEquals($expectedResponse, $result);
+        $this->respondTo('/admission/unconfirm', '218', 'UN-CONFIRMED SUCCESSFULLY');
+
+        $result = $this->resource->unconfirm(self::F4_INDEX, self::CONFIRMATION_CODE);
+
+        $body = (string) $this->http->requests[0]['body'];
+
+        $this->assertStringEndsWith('/admission/unconfirm', (string) $this->http->requests[0]['url']);
+        $this->assertStringContainsString('<ConfirmationCode>'.self::CONFIRMATION_CODE.'</ConfirmationCode>', $body);
+        $this->assertSame('218', (string) $result['ResponseParameters']['StatusCode']);
     }
-    
+
     /**
-     * Test 3.5: Unconfirm Admission - Invalid F4 Index Number
+     * Spec 3.5 releases a confirmed admission by sending the literal code
+     * "REJECT" in the ConfirmationCode field.
      */
+    public function testUnconfirmAdmissionAcceptsTheRejectSentinel(): void
+    {
+        $this->resource->unconfirm(self::F4_INDEX, 'REJECT');
+
+        $this->assertStringContainsString(
+            '<ConfirmationCode>REJECT</ConfirmationCode>',
+            (string) $this->http->requests[0]['body']
+        );
+    }
+
+    public function testUnconfirmAdmissionSuccessResponseStructure(): void
+    {
+        $this->respondTo('/admission/unconfirm', '218', 'UN-CONFIRMED SUCCESSFULLY');
+
+        $result = $this->resource->unconfirm(self::F4_INDEX, self::CONFIRMATION_CODE);
+
+        $this->assertArrayHasKey('ResponseParameters', $result);
+        $this->assertSame(self::F4_INDEX, $result['ResponseParameters']['f4indexno']);
+    }
+
     public function testUnconfirmAdmissionWithInvalidF4IndexNumber(): void
     {
         $this->expectException(ValidationException::class);
         $this->expectExceptionMessage('Invalid F4 Index Number format');
-        
-        $this->resource->unconfirm('invalid_f4', 'Some reason');
+
+        $this->resource->unconfirm('invalid_f4', self::CONFIRMATION_CODE);
     }
-    
-    /**
-     * Test 3.5: Unconfirm Admission - Empty Reason
-     */
-    public function testUnconfirmAdmissionWithEmptyReason(): void
+
+    public function testUnconfirmAdmissionWithEmptyConfirmationCode(): void
     {
         $this->expectException(ValidationException::class);
-        $this->expectExceptionMessage('Reason for unconfirming is required');
-        
-        $this->resource->unconfirm('S0123456789', '');
+        $this->expectExceptionMessage('Invalid confirmation code format');
+
+        $this->resource->unconfirm(self::F4_INDEX, '');
     }
-    
-    /**
-     * Test 3.5: Unconfirm Admission - Whitespace Only Reason
-     */
-    public function testUnconfirmAdmissionWithWhitespaceOnlyReason(): void
+
+    public function testUnconfirmAdmissionWithWhitespaceOnlyConfirmationCode(): void
     {
         $this->expectException(ValidationException::class);
-        $this->expectExceptionMessage('Reason for unconfirming is required');
-        
-        $this->resource->unconfirm('S0123456789', '   ');
+        $this->expectExceptionMessage('Invalid confirmation code format');
+
+        $this->resource->unconfirm(self::F4_INDEX, '   ');
     }
-    
-    /**
-     * Test Confirm Admission - Success Response Structure
-     */
-    public function testConfirmAdmissionSuccessResponseStructure(): void
+
+    public function testUnconfirmAdmissionSendsNoInventedFields(): void
     {
-        $f4indexno = 'S0123456789';
-        $confirmationCode = 'CONF123ABC';
-        $expectedResponse = [
-            'status_code' => 200,
-            'status_description' => 'Admission confirmed successfully',
-            'f4indexno' => $f4indexno,
-            'confirmation_code' => $confirmationCode,
-            'confirmed_at' => '2025-01-09 10:30:00',
-            'institution_code' => 'INST001',
-            'programme_code' => 'PROG001'
-        ];
-        
-        $this->mockClient->expects($this->once())
-            ->method('makeRequest')
-            ->willReturn($expectedResponse);
-        
-        $result = $this->resource->confirm($f4indexno, $confirmationCode);
-        
-        $this->assertIsArray($result);
-        $this->assertEquals(200, $result['status_code']);
-        $this->assertEquals('Admission confirmed successfully', $result['status_description']);
-        $this->assertEquals($f4indexno, $result['f4indexno']);
-        $this->assertEquals($confirmationCode, $result['confirmation_code']);
-    }
-    
-    /**
-     * Test Unconfirm Admission - Success Response Structure
-     */
-    public function testUnconfirmAdmissionSuccessResponseStructure(): void
-    {
-        $f4indexno = 'S0123456789';
-        $reason = 'Financial constraints';
-        $expectedResponse = [
-            'status_code' => 200,
-            'status_description' => 'Admission unconfirmed successfully',
-            'f4indexno' => $f4indexno,
-            'reason' => $reason,
-            'unconfirmed_at' => '2025-01-09 11:45:00',
-            'institution_code' => 'INST001',
-            'programme_code' => 'PROG001'
-        ];
-        
-        $this->mockClient->expects($this->once())
-            ->method('makeRequest')
-            ->willReturn($expectedResponse);
-        
-        $result = $this->resource->unconfirm($f4indexno, $reason);
-        
-        $this->assertIsArray($result);
-        $this->assertEquals(200, $result['status_code']);
-        $this->assertEquals('Admission unconfirmed successfully', $result['status_description']);
-        $this->assertEquals($f4indexno, $result['f4indexno']);
-        $this->assertEquals($reason, $result['reason']);
-    }
-    
-    /**
-     * Test Confirm Admission - Long Confirmation Code
-     */
-    public function testConfirmAdmissionWithLongConfirmationCode(): void
-    {
-        $f4indexno = 'S0123456789';
-        $confirmationCode = 'CONF123ABC456DEF';
-        $expectedResponse = [
-            'status_code' => 200,
-            'status_description' => 'Admission confirmed successfully',
-            'f4indexno' => $f4indexno
-        ];
-        
-        $this->mockClient->expects($this->once())
-            ->method('makeRequest')
-            ->willReturn($expectedResponse);
-        
-        $result = $this->resource->confirm($f4indexno, $confirmationCode);
-        
-        $this->assertEquals($expectedResponse, $result);
-    }
-    
-    /**
-     * Test Unconfirm Admission - Long Reason
-     */
-    public function testUnconfirmAdmissionWithLongReason(): void
-    {
-        $f4indexno = 'S0123456789';
-        $reason = 'I have decided to pursue a different career path that requires specialized training not available in the current programme. Additionally, I have received a scholarship offer from another institution that better aligns with my academic goals and financial situation.';
-        $expectedResponse = [
-            'status_code' => 200,
-            'status_description' => 'Admission unconfirmed successfully',
-            'f4indexno' => $f4indexno
-        ];
-        
-        $this->mockClient->expects($this->once())
-            ->method('makeRequest')
-            ->willReturn($expectedResponse);
-        
-        $result = $this->resource->unconfirm($f4indexno, $reason);
-        
-        $this->assertEquals($expectedResponse, $result);
+        $this->resource->unconfirm(self::F4_INDEX, self::CONFIRMATION_CODE);
+
+        $body = (string) $this->http->requests[0]['body'];
+
+        $this->assertSame(1, substr_count($body, '<RequestParameters>'));
+        $this->assertStringNotContainsString('<reason>', $body);
+        $this->assertStringNotContainsString('<operation>', $body);
     }
 }

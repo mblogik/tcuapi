@@ -104,7 +104,15 @@ class DatabaseLogger
                     $this->config->getPort(),
                     $this->config->getDatabase()
                 );
-                
+
+            case 'sqlite':
+                // DatabaseConfig has always modelled sqlite (null default port,
+                // utf8 charset) and composer.json suggests ext-pdo_sqlite "for
+                // SQLite database logging support", but the DSN builder never
+                // handled it — so enabling logging on sqlite threw
+                // "Unsupported database driver" instead of connecting.
+                return sprintf('sqlite:%s', $this->config->getDatabase());
+
             default:
                 throw new TcuApiException("Unsupported database driver: {$driver}");
         }

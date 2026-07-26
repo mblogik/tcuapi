@@ -1,5 +1,70 @@
 # Changelog
 
+## 4.0.0 — Remove the fabricated surface; green test suite
+
+Completes the v3.0.0 clean-up by deleting the endpoints that do not exist, and
+fixes every defect the now-runnable test suite exposed. The suite passes with no
+failures, errors or deprecations for the first time.
+
+### Removed (breaking)
+These classes posted to paths that do not exist at `api.tcu.go.tz`, and each
+called `ValidationHelper` instance methods that were never defined — so every
+method raised `Error: Call to undefined method` before a request was built.
+Nothing working is lost.
+
+- `PostgraduateResource`, `ForeignApplicantResource`, `StaffResource`,
+  `NonDegreeResource`, `GraduateResource`, `EnrollmentResource`,
+  `VerificationResource`, and their accessors on `TCUAPIClient`
+  (`postgraduate()`, `foreignApplicants()`, `staff()`, `nonDegree()`,
+  `graduates()`, `enrollment()`, `verification()`)
+- `DashboardResource::getStats()`, `getAdmissionSummary()`, `getEnrollmentStats()`
+- `TransferResource::cancelTransfer()`, `getTransferHistory()`
+- The 161 tests covering them, and `examples/Session7_ForeignApplicants_Usage.php`
+
+Use the spec-backed equivalents on `ApplicantResource` and `AdmissionResource`;
+`Support\EndpointSpec` lists all 35.
+
+### Fixed
+- **The applicant's first name was never sent on 3.3 or 3.6.** Both payload
+  builders omitted it despite the spec marking it mandatory on both endpoints —
+  so every programme submission and resubmission reached TCU without a name.
+  It is now emitted with the casing each endpoint documents (`firstname` for
+  3.3, `Firstname` for 3.6) and read from whichever spelling the caller used.
+- **Database logging fatalled on every driver.** `DatabaseLogger` read
+  `DatabaseConfig::getConnectionTimeout()`, which did not exist, so enabling it
+  threw `Call to undefined method` before connecting. The accessor now exists
+  and is configurable via `connection_timeout`.
+- **SQLite logging was unreachable.** `DatabaseConfig` modelled sqlite and
+  composer.json suggests `ext-pdo_sqlite` "for SQLite database logging
+  support", but the DSN builder had no sqlite case and rejected the driver.
+- `DatabaseConfig::$port` was typed `int` while sqlite legitimately has none,
+  so constructing a sqlite config threw a `TypeError` — despite the surrounding
+  code already branching on null.
+- `ValidationException::getMessage()` now names the fields that failed. It
+  previously returned a bare "Validation failed" with the detail reachable only
+  through `getErrors()`, so callers that log the message — including the
+  CampusMaster submission job — recorded nothing actionable.
+- `CheckStatusRequest` declared `form_four_index_number` unconditionally
+  required, contradicting its own "either/or" rule and making its own
+  `forMultipleApplicants()` factory impossible to validate.
+- `AddApplicantRequest` did the same, so `forForeignApplicant()` produced an
+  object that could never validate — foreign applicants have no Tanzanian index
+  number. The requirement is now nationality-dependent, and date of birth is
+  validated when supplied.
+- `Programme::validate()` guarded the capacity check on truthiness, so the one
+  invalid non-negative value — `0` — skipped its own validation.
+- Passing a non-array to `add()` / `submitProgrammeChoices()` / `resubmit()`
+  now raises a `ValidationException` naming the problem instead of a `TypeError`
+  from inside the resource.
+
+### Note on the test suite
+Roughly 295 of the previous 511 tests asserted an API that was never built —
+`getClient()`, `getBaseEndpoint()`, `checkStatusMultiple()`, applicant
+`get`/`getAll`/`update`/`delete`, demographic accessors on a response TCU
+returns three fields for, passport and guardian fields absent from the spec.
+Those were rewritten against the real contract rather than deleted wholesale,
+and several exposed the genuine defects listed above.
+
 ## 3.0.0 — Alignment with spec v4.6 (July 2026)
 
 Brings the client in line with "API Specification Documentation for Integrated

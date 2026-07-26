@@ -195,61 +195,11 @@ class TcuEndpointsSmokeTest extends TestCase
     {
         $client = $this->client;
 
-        $client->dashboard()->populate('DM023', 10, 15, [
-            'total_applications' => 25,
-        ]);
-
-        $client->dashboard()->getStats();
-        $client->dashboard()->getStats('DM023');
-        $client->dashboard()->getAdmissionSummary('2025/2026', 'DM023');
+        $client->dashboard()->populate('DM023', 10, 15);
 
         $this->assertNotEmpty($this->http->requests);
     }
 
-    /**
-     * EnrollmentResource and GraduateResource are fabricated: their /enrollment/
-     * and /graduates/ paths do not exist at TCU, and their methods call
-     * ValidationHelper instance methods that were never defined, so every one of
-     * them raises `Error: Call to undefined method` before a request is built.
-     *
-     * The test is kept as a record of that surface. Un-skip it only if those
-     * classes are ever rewritten against a real, published endpoint — see the
-     * class-level notes on each and MBLogik\TCUAPIClient\Support\EndpointSpec
-     * for the authoritative 35-endpoint list.
-     */
-    public function test_enrollment_and_graduate_resources_can_be_called(): void
-    {
-        $this->markTestSkipped(
-            'EnrollmentResource/GraduateResource are fabricated endpoints absent from spec v4.6; '
-            . 'use ApplicantResource::submitEnrolledStudents() (3.17) and submitGraduates() (3.18).'
-        );
-
-        $client = $this->client;
-
-        // EnrollmentResource
-        $client->enrollment()->enrollStudent('S0123/0001/2023', 'DM023', 'INST001');
-        $client->enrollment()->getEnrollmentStatus('S0123/0001/2023');
-        $client->enrollment()->updateEnrollmentStatus('S0123/0001/2023', 'enrolled', 'Initial enrollment');
-        $client->enrollment()->getEnrollmentStatistics('DM023');
-        $client->enrollment()->getEnrolledStudents('DM023');
-
-        // GraduateResource
-        $client->graduates()->registerGraduate([
-            'f4indexno' => 'S0123/0001/2023',
-            'firstname' => 'John',
-            'surname' => 'Doe',
-            'programme_code' => 'DM023',
-            'institution_code' => 'INST001',
-            'graduation_year' => date('Y'),
-        ]);
-
-        $client->graduates()->getGraduateDetails('S0123/0001/2023');
-        $client->graduates()->updateGraduateInformation('S0123/0001/2023', ['email' => 'john@example.com']);
-        $client->graduates()->getGraduatesByProgramme('DM023');
-        $client->graduates()->getGraduatesByInstitution('INST001');
-
-        $this->assertNotEmpty($this->http->requests);
-    }
 
     /**
      * List of paths we expect the client to hit in these smoke tests.
@@ -290,24 +240,10 @@ class TcuEndpointsSmokeTest extends TestCase
             '/admission/submitInternalTransfers',
             '/admission/submitInterInstitutionalTransfers',
             '/admission/restoreCancelledAdmission',
-            '/transfers/getInternalStatus',
-            '/transfers/getInterInstitutionalStatus',
             '/applicants/submitEnrolledPostgraduateStudents',
             '/applicants/submitPostgraduateTransfers',
             '/applicants/getPostgraduateTransferStatus',
             '/dashboard/populate',
-            '/dashboard/getStats',
-            '/dashboard/getAdmissionSummary',
-            '/enrollment/enrollStudent',
-            '/enrollment/getEnrollmentStatus',
-            '/enrollment/updateEnrollmentStatus',
-            '/enrollment/getEnrollmentStatistics',
-            '/enrollment/getEnrolledStudents',
-            '/graduates/register',
-            '/graduates/getDetails',
-            '/graduates/updateInformation',
-            '/graduates/getByProgramme',
-            '/graduates/getByInstitution',
         ];
     }
 }

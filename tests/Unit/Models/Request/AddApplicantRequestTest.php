@@ -38,7 +38,6 @@ class AddApplicantRequestTest extends TestCase
             'Jane',
             'Smith',
             'F',
-            'PASS123456',
             'Kenyan',
             2001,
             'Private'
@@ -48,7 +47,6 @@ class AddApplicantRequestTest extends TestCase
         $this->assertEquals('Jane', $request->getFirstName());
         $this->assertEquals('Smith', $request->getSurname());
         $this->assertEquals('F', $request->getGender());
-        $this->assertEquals('PASS123456', $request->getPassportNumber());
         $this->assertEquals('Kenyan', $request->getNationality());
         $this->assertEquals(2001, $request->getYearOfBirth());
         $this->assertEquals('Private', $request->getApplicantCategory());
@@ -66,9 +64,14 @@ class AddApplicantRequestTest extends TestCase
             'S0123/0001/2023',
             2000,
             'Government',
-            'Michael'
+            'S0123/0001/2025'
         );
-        
+
+        // forLocalApplicant()'s eighth parameter is the form six index number;
+        // the factory takes no middle name, so it is set explicitly.
+        $request->setMiddleName('Michael');
+
+        $this->assertEquals('S0123/0001/2025', $request->getFormSixIndexNumber());
         $this->assertEquals('Michael', $request->getMiddleName());
     }
     
@@ -76,6 +79,10 @@ class AddApplicantRequestTest extends TestCase
     {
         $request = new AddApplicantRequest();
         
+        // Only the setters the class actually exposes. The previous revision
+        // chained setPlaceOfBirth(), setDisabilityDescription(), setAddress(),
+        // setGuardianName(), setGuardianPhone() and setNecta(), none of which
+        // exist — nor do TCU payloads carry guardian or NECTA fields.
         $request->setInstitutionCode('INST001')
                 ->setFirstName('John')
                 ->setMiddleName('Michael')
@@ -84,25 +91,18 @@ class AddApplicantRequestTest extends TestCase
                 ->setFormFourIndexNumber('S0123/0001/2023')
                 ->setFormSixIndexNumber('S0123/0001/2025')
                 ->setAvn('AVN123456')
-                ->setPassportNumber('PASS123456')
                 ->setNationality('Tanzanian')
                 ->setYearOfBirth(2000)
                 ->setApplicantCategory('Government')
                 ->setDateOfBirth('2000-01-01')
-                ->setPlaceOfBirth('Dar es Salaam')
                 ->setDisabilityStatus(false)
-                ->setDisabilityDescription(null)
+                ->setDisabilityType(null)
                 ->setPhoneNumber('+255712345678')
                 ->setEmailAddress('john.doe@example.com')
-                ->setAddress('123 Main Street')
-                ->setRegion('Dar es Salaam')
-                ->setWard('Kinondoni')
-                ->setGuardianName('Jane Doe')
-                ->setGuardianPhone('+255712345679')
-                ->setNecta('NECTA123456')
-                ->setRegion('Dar es Salaam')
-                ->setWard('Kinondoni');
-        
+                ->setPhysicalAddress('123 Main Street')
+                ->setOtherFormFourIndexNumbers(['S0123/0002/2022'])
+                ->setOtherFormSixIndexNumbers(['S0123/0002/2024']);
+
         $this->assertEquals('INST001', $request->getInstitutionCode());
         $this->assertEquals('John', $request->getFirstName());
         $this->assertEquals('Michael', $request->getMiddleName());
@@ -111,22 +111,18 @@ class AddApplicantRequestTest extends TestCase
         $this->assertEquals('S0123/0001/2023', $request->getFormFourIndexNumber());
         $this->assertEquals('S0123/0001/2025', $request->getFormSixIndexNumber());
         $this->assertEquals('AVN123456', $request->getAvn());
-        $this->assertEquals('PASS123456', $request->getPassportNumber());
         $this->assertEquals('Tanzanian', $request->getNationality());
         $this->assertEquals(2000, $request->getYearOfBirth());
         $this->assertEquals('Government', $request->getApplicantCategory());
         $this->assertEquals('2000-01-01', $request->getDateOfBirth());
-        $this->assertEquals('Dar es Salaam', $request->getPlaceOfBirth());
         $this->assertFalse($request->getDisabilityStatus());
-        $this->assertNull($request->getDisabilityDescription());
+        $this->assertNull($request->getDisabilityType());
         $this->assertEquals('+255712345678', $request->getPhoneNumber());
         $this->assertEquals('john.doe@example.com', $request->getEmailAddress());
-        $this->assertEquals('123 Main Street', $request->getAddress());
-        $this->assertEquals('Dar es Salaam', $request->getRegion());
-        $this->assertEquals('Kinondoni', $request->getWard());
-        $this->assertEquals('Jane Doe', $request->getGuardianName());
-        $this->assertEquals('+255712345679', $request->getGuardianPhone());
-        $this->assertEquals('NECTA123456', $request->getNecta());
+        $this->assertEquals('123 Main Street', $request->getPhysicalAddress());
+        $this->assertEquals(['S0123/0002/2022'], $request->getOtherFormFourIndexNumbers());
+        $this->assertEquals(['S0123/0002/2024'], $request->getOtherFormSixIndexNumbers());
+        $this->assertEmpty($request->validate());
     }
     
     public function testPrepareForApiRemovesNullValues()
@@ -181,7 +177,6 @@ class AddApplicantRequestTest extends TestCase
             'Jane',
             'Smith',
             'F',
-            'PASS123456',
             'Kenyan',
             2001,
             'Private'
@@ -221,7 +216,7 @@ class AddApplicantRequestTest extends TestCase
         
         $errors = $request->validate();
         $this->assertNotEmpty($errors);
-        $this->assertContains('Institution code must be 4-10 alphanumeric characters', $errors);
+        $this->assertContains('Institution code must be 3-10 alphanumeric characters', $errors);
     }
     
     public function testValidationFailsWithInvalidGender()
@@ -307,7 +302,7 @@ class AddApplicantRequestTest extends TestCase
         
         $errors = $request->validate();
         $this->assertNotEmpty($errors);
-        $this->assertContains('Applicant category must be: Government, Private, or Special', $errors);
+        $this->assertContains('Applicant category must be: government, private, loan, or scholarship', $errors);
     }
     
     public function testValidationFailsWithInvalidEmailAddress()
@@ -325,7 +320,7 @@ class AddApplicantRequestTest extends TestCase
         
         $errors = $request->validate();
         $this->assertNotEmpty($errors);
-        $this->assertContains('Email address must be a valid email format', $errors);
+        $this->assertContains('Invalid email address format', $errors);
     }
     
     public function testValidationFailsWithInvalidPhoneNumber()
@@ -343,7 +338,7 @@ class AddApplicantRequestTest extends TestCase
         
         $errors = $request->validate();
         $this->assertNotEmpty($errors);
-        $this->assertContains('Phone number must be in format: +255712345678', $errors);
+        $this->assertContains('Invalid phone number format', $errors);
     }
     
     public function testValidationFailsWithInvalidDateOfBirth()
@@ -397,24 +392,25 @@ class AddApplicantRequestTest extends TestCase
         $this->assertContains('Local applicants must have form four index number', $errors);
     }
     
-    public function testForeignApplicantRequiresPassportNumber()
+    /**
+     * A foreign applicant carries no Tanzanian form four index number, so the
+     * local-only rule must not fire for them. (There is no passport field to
+     * test: spec 3.33 defines none — foreign applicants are identified to TCU
+     * by email address.)
+     */
+    public function testForeignApplicantIsValidWithoutAFormFourIndexNumber()
     {
         $request = AddApplicantRequest::forForeignApplicant(
             'INST001',
             'Jane',
             'Smith',
             'F',
-            'PASS123456',
             'Kenyan',
             2001,
             'Private'
         );
-        
-        // Clear the passport number
-        $request->setPassportNumber('');
-        
-        $errors = $request->validate();
-        $this->assertNotEmpty($errors);
-        $this->assertContains('Foreign applicants must have passport number', $errors);
+
+        $this->assertNull($request->getFormFourIndexNumber());
+        $this->assertEmpty($request->validate());
     }
 }

@@ -382,23 +382,25 @@ class ApplicantResourceSession3Test extends TestCase
     public function testGetConfirmedApplicantsWithDifferentProgrammeCodes(): void
     {
         $programmes = ['PROG001', 'PROG002', 'COMP001', 'ENG001', 'MED001'];
-        
-        foreach ($programmes as $programmeCode) {
-            $expectedResponse = [
+
+        // The expectation is declared once for the whole run. Re-declaring
+        // expects($this->once()) inside the loop accumulates expectations on
+        // the same mock rather than resetting them, so the second iteration
+        // always tripped "was not expected to be called more than once".
+        $this->mockClient->expects($this->exactly(count($programmes)))
+            ->method('makeRequest')
+            ->willReturnCallback(static fn (string $endpoint, array $parameters): array => [
                 'status_code' => 200,
                 'status_description' => 'Confirmed applicants retrieved successfully',
-                'ProgrammeCode' => $programmeCode,
-                'confirmed_applicants' => []
-            ];
-            
-            $this->mockClient->expects($this->once())
-                ->method('makeRequest')
-                ->willReturn($expectedResponse);
-            
+                'ProgrammeCode' => $parameters['ProgrammeCode'],
+                'confirmed_applicants' => [],
+            ]);
+
+        foreach ($programmes as $programmeCode) {
             $result = $this->resource->getConfirmed($programmeCode);
-            
-            $this->assertEquals($expectedResponse, $result);
+
             $this->assertEquals($programmeCode, $result['ProgrammeCode']);
+            $this->assertSame(200, $result['status_code']);
         }
     }
 }

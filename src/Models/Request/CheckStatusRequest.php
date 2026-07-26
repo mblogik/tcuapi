@@ -33,9 +33,14 @@ class CheckStatusRequest extends BaseRequest
         'check_all_rounds'
     ];
     
-    protected array $required = [
-        'form_four_index_number'
-    ];
+    /**
+     * Deliberately empty: the real rule is "form_four_index_number OR
+     * form_four_index_numbers", which customValidation() enforces. Listing the
+     * singular field here as unconditionally required contradicted that rule
+     * and made this class's own forMultipleApplicants() factory impossible to
+     * validate.
+     */
+    protected array $required = [];
     
     protected array $casts = [
         'form_four_index_numbers' => 'array',

@@ -33,13 +33,6 @@ use MBLogik\TCUAPIClient\Resources\AdmissionResource;
 use MBLogik\TCUAPIClient\Resources\ApplicantResource;
 use MBLogik\TCUAPIClient\Resources\DashboardResource;
 use MBLogik\TCUAPIClient\Resources\TransferResource;
-use MBLogik\TCUAPIClient\Resources\VerificationResource;
-use MBLogik\TCUAPIClient\Resources\EnrollmentResource;
-use MBLogik\TCUAPIClient\Resources\GraduateResource;
-use MBLogik\TCUAPIClient\Resources\StaffResource;
-use MBLogik\TCUAPIClient\Resources\NonDegreeResource;
-use MBLogik\TCUAPIClient\Resources\PostgraduateResource;
-use MBLogik\TCUAPIClient\Resources\ForeignApplicantResource;
 
 
 
@@ -52,13 +45,6 @@ class TCUAPIClient
     private AdmissionResource $admissions;
     private DashboardResource $dashboard;
     private TransferResource $transfers;
-    private VerificationResource $verification;
-    private EnrollmentResource $enrollment;
-    private GraduateResource $graduates;
-    private StaffResource $staff;
-    private NonDegreeResource $nonDegree;
-    private PostgraduateResource $postgraduate;
-    private ForeignApplicantResource $foreignApplicants;
 
     public function __construct(Configuration $config, ?HttpClientInterface $httpClient = null)
     {
@@ -82,13 +68,6 @@ class TCUAPIClient
         $this->admissions = new AdmissionResource($this);
         $this->dashboard = new DashboardResource($this);
         $this->transfers = new TransferResource($this);
-        $this->verification = new VerificationResource($this);
-        $this->enrollment = new EnrollmentResource($this);
-        $this->graduates = new GraduateResource($this);
-        $this->staff = new StaffResource($this);
-        $this->nonDegree = new NonDegreeResource($this);
-        $this->postgraduate = new PostgraduateResource($this);
-        $this->foreignApplicants = new ForeignApplicantResource($this);
     }
 
     public function applicants(): ApplicantResource
@@ -109,41 +88,6 @@ class TCUAPIClient
     public function transfers(): TransferResource
     {
         return $this->transfers;
-    }
-
-    public function verification(): VerificationResource
-    {
-        return $this->verification;
-    }
-
-    public function enrollment(): EnrollmentResource
-    {
-        return $this->enrollment;
-    }
-
-    public function graduates(): GraduateResource
-    {
-        return $this->graduates;
-    }
-
-    public function staff(): StaffResource
-    {
-        return $this->staff;
-    }
-
-    public function nonDegree(): NonDegreeResource
-    {
-        return $this->nonDegree;
-    }
-
-    public function postgraduate(): PostgraduateResource
-    {
-        return $this->postgraduate;
-    }
-
-    public function foreignApplicants(): ForeignApplicantResource
-    {
-        return $this->foreignApplicants;
     }
 
     public function makeRequest(string $endpoint, array $requestParameters = [], string $method = 'POST'): array

@@ -73,8 +73,10 @@ class TCUAPIClientTest extends TestCase
     {
         $request = CheckStatusRequest::forSingleApplicant('INVALID_FORMAT');
 
+        // checkStatus() takes an index number, or a list of them — not a
+        // CheckStatusRequest object.
         $this->expectException(ValidationException::class);
-        $this->expectExceptionMessage('Request validation failed');
+        $this->expectExceptionMessage('F4 index number must be string or array');
 
         $this->client->applicants()->checkStatus($request);
     }
@@ -107,12 +109,17 @@ class TCUAPIClientTest extends TestCase
         $this->client->applicants()->add($request);
     }
 
-    public function testApplicantResourceThrowsExceptionWhenInstitutionCodeMissing()
+    /**
+     * add() takes an applicant record, or a list of them. It has never accepted
+     * an Applicant model, so passing one is a caller error and must be reported
+     * as such rather than fatalling deep in the XML builder.
+     */
+    public function testApplicantResourceRejectsAnApplicantModel()
     {
         $applicant = new Applicant($this->getTestApplicantData());
 
-        $this->expectException(\InvalidArgumentException::class);
-        $this->expectExceptionMessage('Institution code is required when passing Applicant model');
+        $this->expectException(ValidationException::class);
+        $this->expectExceptionMessage('Applicant data must be an array');
 
         $this->client->applicants()->add($applicant);
     }
@@ -130,7 +137,7 @@ class TCUAPIClientTest extends TestCase
         );
 
         $this->expectException(ValidationException::class);
-        $this->expectExceptionMessage('Request validation failed');
+        $this->expectExceptionMessage('Applicant data must be an array');
 
         $this->client->applicants()->add($request);
     }
@@ -157,11 +164,11 @@ class TCUAPIClientTest extends TestCase
             ]
         ]);
 
-        // This would normally create a database logger, but we're testing the interface
-        $this->expectException(TCUAPIException::class);
-        $this->expectExceptionMessage('does not exist');
+        // sqlite is a supported logging driver, so the client constructs and
+        // wires up a DatabaseLogger instead of rejecting the driver.
+        $client = new TCUAPIClient($config);
 
-        new TCUAPIClient($config);
+        $this->assertNotNull($client->getLogger());
     }
 
     public function testClientResourcesShareSameClient()
