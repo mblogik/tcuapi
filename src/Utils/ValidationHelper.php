@@ -22,21 +22,54 @@ namespace MBLogik\TCUAPIClient\Utils;
 class ValidationHelper
 {
     /**
+     * A NECTA sitting index: S1001/0012/2018 (centre / candidate / sitting year).
+     */
+    public const NECTA_SITTING_INDEX = '/^[A-Z][0-9]{4}\/[0-9]{4}\/[0-9]{4}$/';
+
+    /**
+     * A NECTA equivalence determination: EQ2023002158/2019 — "EQ", a ten-digit
+     * determination number, then the year the candidate completed the level
+     * being equated (NOT the year the determination was issued).
+     *
+     * Applicants who entered on an equivalence certificate hold one of these
+     * instead of a sitting index. Rejecting it made checkStatus() throw before
+     * any request was sent, which callers record as a failed check — so those
+     * candidates were permanently unverifiable rather than merely unverified.
+     */
+    public const NECTA_EQUIVALENCE_INDEX = '/^EQ[0-9]{10}\/(19|20)[0-9]{2}$/';
+
+    /**
      * Validate Form 4 Index Number format
-     * Format: S1001/0012/2018 (School code/candidate number/year)
+     *
+     * Accepts a sitting index (S1001/0012/2018) or an equivalence determination
+     * (EQ2023002158/2019); both identify a candidate to TCU.
      */
     public static function validateF4IndexNo(string $f4indexno): bool
     {
-        return preg_match('/^[A-Z][0-9]{4}\/[0-9]{4}\/[0-9]{4}$/', $f4indexno) === 1;
+        return self::isNectaSitting($f4indexno) || self::isNectaEquivalence($f4indexno);
     }
     
     /**
      * Validate Form 6 Index Number format
-     * Format: S1001/0562/2018 (Similar to F4 format)
+     * Same accepted forms as F4.
      */
     public static function validateF6IndexNo(string $f6indexno): bool
     {
-        return preg_match('/^[A-Z][0-9]{4}\/[0-9]{4}\/[0-9]{4}$/', $f6indexno) === 1;
+        return self::isNectaSitting($f6indexno) || self::isNectaEquivalence($f6indexno);
+    }
+
+    /**
+     * Whether this is a sitting index specifically, for callers that need to
+     * tell the two apart rather than merely accept either.
+     */
+    public static function isNectaSitting(string $indexNo): bool
+    {
+        return preg_match(self::NECTA_SITTING_INDEX, $indexNo) === 1;
+    }
+
+    public static function isNectaEquivalence(string $indexNo): bool
+    {
+        return preg_match(self::NECTA_EQUIVALENCE_INDEX, $indexNo) === 1;
     }
     
     /**
