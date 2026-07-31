@@ -39,6 +39,23 @@ class ValidationHelper
     public const NECTA_EQUIVALENCE_INDEX = '/^EQ[0-9]{10}\/(19|20)[0-9]{2}$/';
 
     /**
+     * A NACTVET Award Verification Number, as carried in f6indexno for a
+     * diploma candidate.
+     *
+     * Bounded by length rather than shaped: NACTVET's format is theirs to
+     * change, and encoding today's digit layout would reject valid awards the
+     * day they change it.
+     *
+     * Two exclusions keep it from swallowing NECTA values that happen to fit
+     * the length. Separators are disallowed, so a truncated sitting index
+     * (S0526/0016/202) cannot pass; and the EQ prefix is disallowed, because it
+     * is a claimed NECTA equivalence prefix — without this, a malformed
+     * equivalence number like EQ2021004715 validates as an award and reaches
+     * TCU under the wrong identity.
+     */
+    public const NACTVET_AWARD = '/^(?!EQ)[A-Z0-9]{12,25}$/';
+
+    /**
      * Validate Form 4 Index Number format
      *
      * Accepts a sitting index (S1001/0012/2018) or an equivalence determination
@@ -51,11 +68,25 @@ class ValidationHelper
     
     /**
      * Validate Form 6 Index Number format
-     * Same accepted forms as F4.
+     *
+     * Accepts an ACSEE sitting index, an equivalence determination, or — for a
+     * diploma candidate — a NACTVET Award Verification Number, which TCU carries
+     * in this field.
      */
     public static function validateF6IndexNo(string $f6indexno): bool
     {
-        return self::isNectaSitting($f6indexno) || self::isNectaEquivalence($f6indexno);
+        return self::isNectaSitting($f6indexno)
+            || self::isNectaEquivalence($f6indexno)
+            || self::isNactvetAward($f6indexno);
+    }
+
+    /**
+     * Whether this looks like a NACTVET award reference — the form f6indexno
+     * takes for a diploma candidate.
+     */
+    public static function isNactvetAward(string $value): bool
+    {
+        return preg_match(self::NACTVET_AWARD, $value) === 1;
     }
 
     /**
@@ -73,11 +104,16 @@ class ValidationHelper
     }
     
     /**
-     * Validate AVN (Academic Verification Number) format
+     * Validate AVN (Award Verification Number) format
+     *
+     * Length-bounded rather than shaped, and consistent with what f6indexno
+     * accepts for a diploma candidate. The previous pattern
+     * (^AVN[0-9]{6,10}$, 9-13 characters) asserted a digit layout the SDK never
+     * verified against a specification, and contradicted the accepted length.
      */
     public static function validateAVN(string $avn): bool
     {
-        return preg_match('/^AVN[0-9]{6,10}$/', $avn) === 1;
+        return self::isNactvetAward($avn);
     }
     
     /**

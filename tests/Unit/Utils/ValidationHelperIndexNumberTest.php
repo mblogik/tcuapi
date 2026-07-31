@@ -27,7 +27,44 @@ class ValidationHelperIndexNumberTest extends TestCase
     public function testItAcceptsSittingAndEquivalenceIndexNumbers(string $value, bool $expected)
     {
         $this->assertSame($expected, ValidationHelper::validateF4IndexNo($value));
+    }
+
+    /**
+     * f6indexno additionally carries a NACTVET award for a diploma candidate,
+     * so it accepts everything f4indexno does plus an AVN.
+     *
+     * @dataProvider formSixOnlyValues
+     */
+    public function testFormSixAlsoAcceptsADiplomaCandidatesAvn(string $value, bool $expected)
+    {
         $this->assertSame($expected, ValidationHelper::validateF6IndexNo($value));
+    }
+
+    public static function formSixOnlyValues(): array
+    {
+        return [
+            'ACSEE sitting' => ['S4459/0660/2025', true],
+            'equivalence' => ['EQ2023002158/2019', true],
+            'diploma candidate AVN' => ['AVN123456789', true],
+            'longer AVN' => ['AVN2024000123456', true],
+
+            'AVN below the minimum length' => ['AVN12345', false],
+            'sitting missing its year' => ['S0526/0016', false],
+            // Length alone would admit this; separators are excluded so it cannot
+            // pass as an award.
+            'truncated sitting of award length' => ['S0526/0016/202', false],
+            // EQ is a claimed NECTA prefix. Without excluding it, a malformed
+            // equivalence number validates as an award and reaches TCU under the
+            // wrong identity.
+            'malformed equivalence of award length' => ['EQ2021004715', false],
+            'malformed equivalence no year' => ['EQ0015260860', false],
+        ];
+    }
+
+    /** An AVN belongs in f6indexno, never in f4indexno. */
+    public function testFormFourDoesNotAcceptAnAvn()
+    {
+        $this->assertFalse(ValidationHelper::validateF4IndexNo('AVN123456789'));
     }
 
     public static function indexNumbers(): array
@@ -71,9 +108,14 @@ class ValidationHelperIndexNumberTest extends TestCase
      * AVN is NACTVET's instrument on a separate API. Widening NECTA index
      * validation must not have touched it.
      */
-    public function testAvnValidationIsUnchanged()
+    public function testAvnIsLengthBoundedNotShaped()
     {
-        $this->assertTrue(ValidationHelper::validateAVN('AVN123456'));
+        // The previous pattern (^AVN[0-9]{6,10}$) asserted a digit layout the SDK
+        // never verified against a specification, and contradicted the accepted
+        // length. NACTVET's format is theirs to change.
+        $this->assertTrue(ValidationHelper::validateAVN('AVN123456789'));
+        $this->assertTrue(ValidationHelper::validateAVN('AVN2024000123456'));
+        $this->assertFalse(ValidationHelper::validateAVN('AVN12345'));
         $this->assertFalse(ValidationHelper::validateAVN('EQ2023002158/2019'));
         $this->assertFalse(ValidationHelper::validateAVN('S0526/0016/2023'));
     }
