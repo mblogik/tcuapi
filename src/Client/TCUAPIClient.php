@@ -90,14 +90,25 @@ class TCUAPIClient
         return $this->transfers;
     }
 
-    public function makeRequest(string $endpoint, array $requestParameters = [], string $method = 'POST'): array
-    {
+    /**
+     * @param  array<string, scalar|null>  $requestElements  Elements that belong at
+     *        <Request> level, as SIBLINGS emitted BEFORE the <RequestParameters>
+     *        blocks. Spec 3.3 <ProgrammeAdmitted> is the case this exists for: it
+     *        scopes every RequestParameters block under it, so it cannot live
+     *        inside one. See generateXMLRequest().
+     */
+    public function makeRequest(
+        string $endpoint,
+        array $requestParameters = [],
+        string $method = 'POST',
+        array $requestElements = []
+    ): array {
         $url = $this->config->getBaseUrl() . $endpoint;
         $logId = null;
         $startTime = microtime(true);
 
         // Generate XML request body
-        $xmlBody = $this->generateXMLRequest($requestParameters);
+        $xmlBody = $this->generateXMLRequest($requestParameters, $requestElements);
 
         // Log request start
         if ($this->logger) {
@@ -203,9 +214,19 @@ class TCUAPIClient
     }
 
     /**
-     * Generate XML request body with proper TCU API format
+     * Generate XML request body with proper TCU API format.
+     *
+     * Document order is <UsernameToken>, then any request-level elements, then
+     * one <RequestParameters> block per record. TCU validates position, not just
+     * presence: spec 3.3's own sample places <ProgrammeAdmitted> between the
+     * token and the blocks, and a live probe against api.tcu.go.tz on 2026-08-21
+     * returned 200 for that shape, 205 "Invalid XML Request" when the same
+     * element was nested inside <RequestParameters>, and 205 again when it was
+     * omitted altogether.
+     *
+     * @param  array<string, scalar|null>  $requestElements
      */
-    private function generateXMLRequest(array $requestParameters): string
+    private function generateXMLRequest(array $requestParameters, array $requestElements = []): string
     {
         $xml = new \DOMDocument('1.0', 'UTF-8');
         $xml->formatOutput = true;
@@ -225,6 +246,15 @@ class TCUAPIClient
         // Add SessionToken
         $sessionToken = $xml->createElement('SessionToken', $this->config->getSecurityToken());
         $usernameToken->appendChild($sessionToken);
+
+        // Request-level siblings come after the token and before the blocks they
+        // scope. Emitted even when empty — an absent <ProgrammeAdmitted> is a 205,
+        // and an empty one is how TCU reads "not admitted".
+        foreach ($requestElements as $name => $value) {
+            $request->appendChild(
+                $xml->createElement((string) $name, $this->toXmlText($value, (string) $name))
+            );
+        }
 
         // A list of arrays means one <RequestParameters> block per record (bulk
         // submissions); anything else is a single block.

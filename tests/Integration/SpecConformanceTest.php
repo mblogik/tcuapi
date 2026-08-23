@@ -356,6 +356,215 @@ class SpecConformanceTest extends TestCase
         };
     }
 
+    /**
+     * Spec 3.3 §"Example request" — the shape a live probe against
+     * api.tcu.go.tz confirmed on 2026-08-21.
+     *
+     * <ProgrammeAdmitted> is a SIBLING of the <RequestParameters> blocks and
+     * precedes them. Nesting it inside a block returned 205 Invalid XML Request;
+     * so did omitting it.
+     */
+    public function test_selected_submission_hoists_programme_admitted_above_the_blocks(): void
+    {
+        $this->client->applicants()->submitSelectedApplicants([
+            $this->selectionRecord(['f4indexno' => 'S1012/0016/2018']),
+            $this->selectionRecord(['f4indexno' => 'S1002/0018/2018', 'firstname' => 'Salma', 'Gender' => 'F']),
+        ]);
+
+        $body = $this->lastRequestBody();
+
+        $this->assertSame(1, substr_count($body, '<ProgrammeAdmitted>'));
+        $this->assertSame(2, substr_count($body, '<RequestParameters>'));
+        $this->assertStringContainsString('<ProgrammeAdmitted>UD038</ProgrammeAdmitted>', $body);
+
+        // Sibling, not child: the element closes before the first block opens.
+        $this->assertLessThan(
+            strpos($body, '<RequestParameters>'),
+            strpos($body, '<ProgrammeAdmitted>'),
+            'ProgrammeAdmitted must precede the RequestParameters blocks.'
+        );
+        $this->assertGreaterThan(
+            strpos($body, '</ProgrammeAdmitted>'),
+            strpos($body, '<RequestParameters>'),
+            'ProgrammeAdmitted must not be nested inside a RequestParameters block.'
+        );
+    }
+
+    /**
+     * The element sequence inside a block is fixed. Any element out of the
+     * documented order is a 205, so assert the whole sequence, not membership.
+     */
+    public function test_selected_submission_emits_the_documented_element_sequence(): void
+    {
+        $this->client->applicants()->submitSelectedApplicants([$this->selectionRecord()]);
+
+        $expected = [
+            'firstname', 'f4indexno', 'f6indexno', 'Gender', 'SelectedProgrammes',
+            'MobileNumber', 'OtherMobileNumber', 'EmailAddress', 'Category',
+            'AdmissionStatus', 'Reason', 'Nationality', 'Impairment', 'DateOfBirth',
+            'NationalIdNumber', 'Otherf4indexno', 'Otherf6indexno',
+        ];
+
+        $this->assertSame($expected, $this->blockElementNames($this->lastRequestBody()));
+    }
+
+    /**
+     * TCU refuses a request with a missing element rather than treating it as
+     * optional. Every element ships, empty when we hold no value — this is the
+     * same trap that made every spec 3.2 submission fail.
+     */
+    public function test_selected_submission_emits_every_element_even_when_empty(): void
+    {
+        $this->client->applicants()->submitSelectedApplicants([
+            $this->selectionRecord([
+                'OtherMobileNumber' => '',
+                'NationalIdNumber' => '',
+                'Otherf4indexno' => '',
+                'Otherf6indexno' => '',
+            ]),
+        ]);
+
+        $this->assertCount(17, $this->blockElementNames($this->lastRequestBody()));
+    }
+
+    /**
+     * A refusal is an EMPTY <ProgrammeAdmitted>, still present. That is the only
+     * thing distinguishing a not-selected applicant on this endpoint.
+     */
+    public function test_not_selected_submission_sends_an_empty_programme_admitted(): void
+    {
+        $this->client->applicants()->submitNotSelectedApplicants([
+            $this->selectionRecord(['ProgrammeAdmitted' => 'UD038', 'SelectedProgrammes' => '']),
+        ]);
+
+        $body = $this->lastRequestBody();
+
+        $this->assertMatchesRegularExpression('#<ProgrammeAdmitted\s*/>|<ProgrammeAdmitted></ProgrammeAdmitted>#', $body);
+        $this->assertStringNotContainsString('<ProgrammeAdmitted>UD038', $body);
+        // Courses may be unknown for a refused applicant; TCU still wants a value.
+        $this->assertStringContainsString('<SelectedProgrammes>NOT-PROVIDED</SelectedProgrammes>', $body);
+    }
+
+    /**
+     * One request carries ONE admitted programme. A group whose members disagree
+     * is not one request, and posting them under whichever code came first would
+     * tell TCU an applicant was admitted to a programme they never applied to.
+     */
+    public function test_a_group_with_two_admitted_programmes_is_refused_before_sending(): void
+    {
+        $this->expectException(ValidationException::class);
+
+        try {
+            $this->client->applicants()->submitSelectedApplicants([
+                $this->selectionRecord(['ProgrammeAdmitted' => 'UD038']),
+                $this->selectionRecord(['ProgrammeAdmitted' => 'UD023']),
+            ]);
+        } finally {
+            $this->assertEmpty($this->http->requests, 'Nothing may be sent when the group is inconsistent.');
+        }
+    }
+
+    /**
+     * TCU truncates oversized selection requests silently, so the ceiling is
+     * enforced here rather than discovered from TCU's records later.
+     */
+    public function test_an_oversized_selection_group_is_refused_before_sending(): void
+    {
+        $applicants = [];
+
+        for ($i = 0; $i <= \MBLogik\TCUAPIClient\Resources\ApplicantResource::MAX_SELECTION_APPLICANTS_PER_REQUEST; $i++) {
+            $applicants[] = $this->selectionRecord(['f4indexno' => sprintf('S1012/%04d/2018', $i)]);
+        }
+
+        $this->expectException(ValidationException::class);
+
+        try {
+            $this->client->applicants()->submitSelectedApplicants($applicants);
+        } finally {
+            $this->assertEmpty($this->http->requests);
+        }
+    }
+
+    /**
+     * Spec 3.6 reuses the 3.3 template minus <NationalIdNumber>, and spells the
+     * name element `Firstname`.
+     */
+    public function test_resubmission_drops_the_national_id_and_capitalises_the_name_element(): void
+    {
+        $this->client->applicants()->resubmitSelectedApplicants([$this->selectionRecord()]);
+
+        $names = $this->blockElementNames($this->lastRequestBody());
+
+        $this->assertNotContains('NationalIdNumber', $names);
+        $this->assertSame('Firstname', $names[0]);
+        $this->assertCount(16, $names);
+    }
+
+    /**
+     * A raw & anywhere in a value is a 205. Values are escaped, once.
+     */
+    public function test_ampersands_in_values_are_escaped_exactly_once(): void
+    {
+        $this->client->applicants()->submitSelectedApplicants([
+            $this->selectionRecord(['EmailAddress' => 'a&b@example.com']),
+        ]);
+
+        $body = $this->lastRequestBody();
+
+        $this->assertStringContainsString('<EmailAddress>a&amp;b@example.com</EmailAddress>', $body);
+        $this->assertStringNotContainsString('&amp;amp;', $body);
+    }
+
+    /**
+     * The element names of the FIRST <RequestParameters> block, in document order.
+     *
+     * @return list<string>
+     */
+    private function blockElementNames(string $body): array
+    {
+        $start = strpos($body, '<RequestParameters>');
+        $this->assertNotFalse($start, 'No RequestParameters block in the request.');
+
+        $block = substr($body, $start, (int) strpos($body, '</RequestParameters>') - $start);
+
+        preg_match_all('/<([A-Za-z0-9_]+)\s*\/?>/', $block, $matches);
+
+        return array_values(array_filter(
+            $matches[1],
+            static fn (string $name): bool => $name !== 'RequestParameters'
+        ));
+    }
+
+    /**
+     * A complete spec 3.3 applicant, taken from the specification's own example.
+     *
+     * @param  array<string, string>  $overrides
+     * @return array<string, string>
+     */
+    private function selectionRecord(array $overrides = []): array
+    {
+        return array_merge([
+            'firstname' => 'James',
+            'f4indexno' => 'S1012/0016/2018',
+            'f6indexno' => 'S1001/0563/2018',
+            'Gender' => 'M',
+            'SelectedProgrammes' => 'UD023, UD038, UD022',
+            'MobileNumber' => '0766345678',
+            'OtherMobileNumber' => '0766345678',
+            'EmailAddress' => 'steve2014@hotmail.com',
+            'Category' => 'A',
+            'AdmissionStatus' => 'provisional admission',
+            'Reason' => 'eligible',
+            'Nationality' => 'Tanzanian',
+            'Impairment' => 'None',
+            'DateOfBirth' => '1980-12-09',
+            'NationalIdNumber' => '19620228-00001-00001-19',
+            'Otherf4indexno' => 'S0001/0001/2009',
+            'Otherf6indexno' => 'S0001/0501/2009',
+            'ProgrammeAdmitted' => 'UD038',
+        ], $overrides);
+    }
+
     private function lastRequestBody(): string
     {
         $this->assertNotEmpty($this->http->requests, 'Expected at least one HTTP request.');

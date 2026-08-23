@@ -21,15 +21,15 @@ class ApplicantSelectionTest extends TestCase
 {
     private ApplicantResource $resource;
 
-    /** @var array{0:string,1:array}|null Last [endpoint, params] passed to makeRequest. */
+    /** @var array{0:string,1:array,2:array}|null Last [endpoint, blocks, requestElements] passed to makeRequest. */
     private ?array $captured = null;
 
     protected function setUp(): void
     {
         $mockClient = $this->createMock(TCUAPIClient::class);
         $mockClient->method('makeRequest')->willReturnCallback(
-            function (string $endpoint, array $params = []) {
-                $this->captured = [$endpoint, $params];
+            function (string $endpoint, array $params = [], string $method = 'POST', array $requestElements = []) {
+                $this->captured = [$endpoint, $params, $requestElements];
 
                 return ['ResponseParameters' => ['StatusCode' => '200', 'StatusDescription' => 'OK']];
             }
@@ -58,6 +58,21 @@ class ApplicantSelectionTest extends TestCase
         return $this->captured[1][0];
     }
 
+    /**
+     * Elements posted at <Request> level, as siblings of the RequestParameters
+     * blocks. ProgrammeAdmitted lives here — spec 3.3's example request places it
+     * there, and a live probe on 2026-08-21 answered 205 Invalid XML Request when
+     * it was nested inside a block instead.
+     *
+     * @return array<string,mixed>
+     */
+    private function sentRequestElements(): array
+    {
+        $this->assertNotNull($this->captured, 'makeRequest was not called');
+
+        return $this->captured[2];
+    }
+
     public function testSubmitSelectedApplicantPostsAdmittedProgrammeToSubmitProgramme(): void
     {
         $this->resource->submitSelectedApplicant(
@@ -65,10 +80,14 @@ class ApplicantSelectionTest extends TestCase
         );
 
         $this->assertSame('/applicants/submitProgramme', $this->captured[0]);
+        $this->assertSame('UD023', $this->sentRequestElements()['ProgrammeAdmitted']);
+
         $sent = $this->sentApplicant();
-        $this->assertSame('UD023', $sent['ProgrammeAdmitted']);
+        $this->assertArrayNotHasKey('ProgrammeAdmitted', $sent, 'ProgrammeAdmitted is a sibling, never a block member.');
         $this->assertSame('provisional admission', $sent['AdmissionStatus']);
-        $this->assertSame('Qualified', $sent['Reason']);
+        // The spec sample's own literal. 'Qualified' appears nowhere in TCU's
+        // documentation — it was this library's invention.
+        $this->assertSame('eligible', $sent['Reason']);
     }
 
     public function testSubmitNotSelectedApplicantSendsEmptyProgrammeAdmitted(): void
@@ -79,11 +98,17 @@ class ApplicantSelectionTest extends TestCase
         );
 
         $this->assertSame('/applicants/submitProgramme', $this->captured[0]);
+
+        // Present but empty: that is the whole signal for "not selected".
+        $elements = $this->sentRequestElements();
+        $this->assertArrayHasKey('ProgrammeAdmitted', $elements);
+        $this->assertSame('', $elements['ProgrammeAdmitted']);
+
         $sent = $this->sentApplicant();
-        $this->assertArrayHasKey('ProgrammeAdmitted', $sent);
-        $this->assertSame('', $sent['ProgrammeAdmitted']);
-        $this->assertSame('provisional', $sent['AdmissionStatus']);
-        $this->assertSame('Eligible', $sent['Reason']);
+        // Previously 'provisional' / 'Eligible' — which told TCU a REFUSED
+        // applicant held a provisional admission and met the entry criteria.
+        $this->assertSame('Not Admitted', $sent['AdmissionStatus']);
+        $this->assertSame('not eligible', $sent['Reason']);
     }
 
     public function testNotSelectedApplicantDefaultsSelectedProgrammesToNotProvided(): void
@@ -103,7 +128,7 @@ class ApplicantSelectionTest extends TestCase
         );
 
         $this->assertSame('/applicants/resubmit', $this->captured[0]);
-        $this->assertSame('UD023', $this->sentApplicant()['ProgrammeAdmitted']);
+        $this->assertSame('UD023', $this->sentRequestElements()['ProgrammeAdmitted']);
     }
 
     public function testSubmitSelectedApplicantRequiresProgrammeAdmitted(): void

@@ -283,11 +283,22 @@ class ApplicantResource extends BaseResource
     
     /**
      * Submit applicant programme choices (3.3)
-     * 
+     *
      * Usage Context: Undergraduate admission
-     * Description: After selection for admission has been done, submit the list 
+     * Description: After selection for admission has been done, submit the list
      * of applicants with their choices and other contact details to TCU
-     * 
+     *
+     * PREFER submitSelectedApplicants() / submitNotSelectedApplicants(). This
+     * method transmits whatever `ProgrammeAdmitted` the caller supplied, and TCU
+     * reads an EMPTY one as "this applicant was not selected" — so an admitted
+     * applicant whose payload is missing the field is reported to TCU as REFUSED,
+     * silently and unrecoverably. The two named methods each know which outcome
+     * they are asserting: one refuses a payload with no admitted programme, the
+     * other clears the field on purpose.
+     *
+     * All applicants in one call must share an admitted programme; the element is
+     * hoisted to <Request> level where it scopes every block.
+     *
      * @param array $applicantData Single applicant data or array of multiple applicants
      * @return array
      */
@@ -306,13 +317,20 @@ class ApplicantResource extends BaseResource
             throw new ValidationException("Programme submission validation failed", $errors);
         }
         
-        // Prepare request parameters for XML generation
+        // Same wire shape as submitSelectedApplicants(): the documented element
+        // sequence, every element present, and ProgrammeAdmitted hoisted to
+        // <Request> level where TCU expects it.
         $requestParameters = [];
         foreach ($applicants as $applicant) {
-            $requestParameters[] = $this->prepareProgrammeSubmissionData($applicant);
+            $requestParameters[] = $this->selectionRequestBlock($applicant);
         }
-        
-        return $this->client->makeRequest('/applicants/submitProgramme', $requestParameters);
+
+        return $this->client->makeRequest(
+            '/applicants/submitProgramme',
+            $requestParameters,
+            'POST',
+            ['ProgrammeAdmitted' => self::sharedProgrammeAdmitted($applicants, true)]
+        );
     }
     
     /**
@@ -340,14 +358,19 @@ class ApplicantResource extends BaseResource
             throw new ValidationException("Programme resubmission validation failed", $errors);
         }
         
-        // Prepare request parameters for XML generation. Spec 3.6 spells the
-        // first name field `Firstname`, where 3.3 uses `firstname`.
+        // Spec 3.6 spells the first name field `Firstname` and drops
+        // <NationalIdNumber>; everything else matches the 3.3 template.
         $requestParameters = [];
         foreach ($applicants as $applicant) {
-            $requestParameters[] = $this->prepareProgrammeSubmissionData($applicant, 'Firstname');
+            $requestParameters[] = $this->selectionRequestBlock($applicant, 'Firstname', false);
         }
 
-        return $this->client->makeRequest('/applicants/resubmit', $requestParameters);
+        return $this->client->makeRequest(
+            '/applicants/resubmit',
+            $requestParameters,
+            'POST',
+            ['ProgrammeAdmitted' => self::sharedProgrammeAdmitted($applicants, true)]
+        );
     }
 
     /**
@@ -362,12 +385,32 @@ class ApplicantResource extends BaseResource
      */
     public function submitSelectedApplicant(array $applicantData): array
     {
+        return $this->submitSelectedApplicants([$applicantData]);
+    }
+
+    /**
+     * Submit a GROUP of selected applicants sharing one admitted programme (3.3).
+     *
+     * This is the shape spec 3.3's own example request uses: one
+     * <ProgrammeAdmitted>, then a <RequestParameters> block per applicant under
+     * it. Callers group their cohort by admitted programme and chunk each group
+     * to {@see self::MAX_SELECTION_APPLICANTS_PER_REQUEST}.
+     *
+     * `Reason` defaults to the specification sample's own literal, 'eligible' —
+     * NOT 'Qualified', which appears nowhere in TCU's documentation and was this
+     * library's invention.
+     *
+     * @param  list<array<string, mixed>>  $applicants  all with the same ProgrammeAdmitted
+     * @return array
+     */
+    public function submitSelectedApplicants(array $applicants): array
+    {
         return $this->submitApplicantSelection(
-            $applicantData,
+            $applicants,
             selected: true,
             endpoint: '/applicants/submitProgramme',
             defaultAdmissionStatus: 'provisional admission',
-            defaultReason: 'Qualified',
+            defaultReason: 'eligible',
         );
     }
 
@@ -384,12 +427,34 @@ class ApplicantResource extends BaseResource
      */
     public function submitNotSelectedApplicant(array $applicantData): array
     {
+        return $this->submitNotSelectedApplicants([$applicantData]);
+    }
+
+    /**
+     * Submit a GROUP of not-selected applicants (3.3).
+     *
+     * They share an EMPTY <ProgrammeAdmitted>, which is how TCU reads a refusal,
+     * so the whole refused cohort groups into one request — chunked to
+     * {@see self::MAX_SELECTION_APPLICANTS_PER_REQUEST}.
+     *
+     * The defaults changed: this used to send AdmissionStatus 'provisional' and
+     * Reason 'Eligible', i.e. it told TCU a refused applicant held a provisional
+     * admission and met the entry criteria. Spec 3.3 documents Reason as "Reason
+     * for not being admitted". 'Not Admitted' is the value the OSIM
+     * implementation has been sending live (200/208 from TCU); callers holding a
+     * real explanation should pass their own Reason.
+     *
+     * @param  list<array<string, mixed>>  $applicants
+     * @return array
+     */
+    public function submitNotSelectedApplicants(array $applicants): array
+    {
         return $this->submitApplicantSelection(
-            $applicantData,
+            $applicants,
             selected: false,
             endpoint: '/applicants/submitProgramme',
-            defaultAdmissionStatus: 'provisional',
-            defaultReason: 'Eligible',
+            defaultAdmissionStatus: 'Not Admitted',
+            defaultReason: 'not eligible',
         );
     }
 
@@ -404,12 +469,28 @@ class ApplicantResource extends BaseResource
      */
     public function resubmitSelectedApplicant(array $applicantData): array
     {
+        return $this->resubmitSelectedApplicants([$applicantData]);
+    }
+
+    /**
+     * Resubmit a GROUP of selected applicants sharing one admitted programme (3.6).
+     *
+     * Same template as 3.3 minus <NationalIdNumber>, and the first name element
+     * is spelled `Firstname`. NOT probe-verified: TCU answered
+     * `227 Operation not allowed at the moment` for every shape of
+     * /applicants/resubmit on 2026-08-21 (window closed).
+     *
+     * @param  list<array<string, mixed>>  $applicants  all with the same ProgrammeAdmitted
+     * @return array
+     */
+    public function resubmitSelectedApplicants(array $applicants): array
+    {
         return $this->submitApplicantSelection(
-            $applicantData,
+            $applicants,
             selected: true,
             endpoint: '/applicants/resubmit',
-            defaultAdmissionStatus: 'provisional',
-            defaultReason: 'Eligible',
+            defaultAdmissionStatus: 'provisional admission',
+            defaultReason: 'eligible',
         );
     }
 
@@ -437,11 +518,78 @@ class ApplicantResource extends BaseResource
      * @return array
      */
     private function submitApplicantSelection(
-        array $applicant,
+        array $applicants,
         bool $selected,
         string $endpoint,
         string $defaultAdmissionStatus,
         string $defaultReason,
+    ): array {
+        $applicants = self::normaliseApplicantList($applicants);
+
+        if ($applicants === []) {
+            throw new ValidationException('A selection submission needs at least one applicant');
+        }
+
+        if (count($applicants) > self::MAX_SELECTION_APPLICANTS_PER_REQUEST) {
+            throw new ValidationException(sprintf(
+                'A selection request carries at most %d applicants; got %d. '
+                . 'Larger requests are silently truncated by TCU.',
+                self::MAX_SELECTION_APPLICANTS_PER_REQUEST,
+                count($applicants)
+            ));
+        }
+
+        $errors = [];
+        $blocks = [];
+
+        foreach ($applicants as $index => $applicant) {
+            $applicant = $this->normaliseSelectionApplicant(
+                $applicant,
+                $selected,
+                $defaultAdmissionStatus,
+                $defaultReason
+            );
+
+            foreach ($this->validateSelectionSubmissionData($applicant) as $error) {
+                $errors[] = count($applicants) > 1 ? "applicant #{$index}: {$error}" : $error;
+            }
+
+            $applicants[$index] = $applicant;
+            $blocks[] = $this->selectionRequestBlock(
+                $applicant,
+                $endpoint === '/applicants/resubmit' ? 'Firstname' : 'firstname',
+                $endpoint !== '/applicants/resubmit'
+            );
+        }
+
+        if (!empty($errors)) {
+            throw new ValidationException("Applicant selection validation failed", $errors);
+        }
+
+        // ProgrammeAdmitted scopes the whole request, so it is hoisted to
+        // <Request> level and every block below it belongs to that programme. An
+        // empty value is how TCU reads "not selected", and the element is sent
+        // either way — omitting it is a 205.
+        return $this->client->makeRequest(
+            $endpoint,
+            $blocks,
+            'POST',
+            ['ProgrammeAdmitted' => self::sharedProgrammeAdmitted($applicants, $selected)]
+        );
+    }
+
+    /**
+     * Apply the defaults and derivations a selection submission implies, so
+     * validation and the outgoing block see the same record.
+     *
+     * @param  array<string, mixed>  $applicant
+     * @return array<string, mixed>
+     */
+    private function normaliseSelectionApplicant(
+        array $applicant,
+        bool $selected,
+        string $defaultAdmissionStatus = '',
+        string $defaultReason = ''
     ): array {
         // Derive Category from CertType when the caller supplies one.
         if (empty($applicant['Category']) && ! empty($applicant['CertType'])) {
@@ -465,15 +613,30 @@ class ApplicantResource extends BaseResource
         $applicant['AdmissionStatus'] = $applicant['AdmissionStatus'] ?? $defaultAdmissionStatus;
         $applicant['Reason'] = $applicant['Reason'] ?? $defaultReason;
 
-        $errors = $this->validateSelectionSubmissionData($applicant);
-        if (!empty($errors)) {
-            throw new ValidationException("Applicant selection validation failed", $errors);
+        return $applicant;
+    }
+
+    /**
+     * Whatever would stop ONE applicant being accepted in a selection request,
+     * under exactly the rules submitSelectedApplicants() applies.
+     *
+     * A group is validated as a unit and refused as a unit, so a caller batching
+     * a cohort uses this to drop the records TCU would reject BEFORE they cost
+     * the rest of the group its request. Returns [] when the applicant is
+     * sendable.
+     *
+     * @param  array<string, mixed>  $applicant
+     * @return list<string>
+     */
+    public function selectionValidationErrors(array $applicant, bool $selected): array
+    {
+        try {
+            $applicant = $this->normaliseSelectionApplicant($applicant, $selected);
+        } catch (ValidationException $e) {
+            return $e->getErrors() ?: [$e->getMessage()];
         }
 
-        return $this->client->makeRequest(
-            $endpoint,
-            [$this->prepareSelectionSubmissionData($applicant, $selected)]
-        );
+        return array_values($this->validateSelectionSubmissionData($applicant));
     }
 
     /**
@@ -509,38 +672,109 @@ class ApplicantResource extends BaseResource
     }
 
     /**
-     * Build the RequestParameters for a selection submission. ProgrammeAdmitted
-     * is ALWAYS present — an empty string denotes a not-selected applicant.
+     * The element sequence inside one <RequestParameters> block on spec 3.3
+     * `/applicants/submitProgramme`, taken from the specification's own example
+     * request (v4.6, July 2026, section 3.3) rather than from its payload table —
+     * the two disagree on where NationalIdNumber sits, and a live probe against
+     * api.tcu.go.tz on 2026-08-21 showed TCU follows its example.
      *
-     * @return array
+     * ProgrammeAdmitted is deliberately absent: it is a <Request>-level sibling,
+     * not a member of this block. {@see self::selectionRequestBlock()}
+     *
+     * Spec 3.6 `/applicants/resubmit` uses this same sequence minus
+     * NationalIdNumber, and spells the first element `Firstname`.
      */
-    private function prepareSelectionSubmissionData(array $applicant, bool $selected): array
-    {
-        $requestData = [
-            'firstname' => self::firstNameOf($applicant),
-            'f4indexno' => $applicant['f4indexno'],
-            'f6indexno' => $applicant['f6indexno'],
-            'Gender' => $applicant['Gender'],
-            'SelectedProgrammes' => $applicant['SelectedProgrammes'] ?? '',
-            'Category' => $applicant['Category'],
-            'AdmissionStatus' => $applicant['AdmissionStatus'],
-            'ProgrammeAdmitted' => $selected ? (string) ($applicant['ProgrammeAdmitted'] ?? '') : '',
-            'Reason' => $applicant['Reason'],
-        ];
+    private const SELECTION_ELEMENT_ORDER = [
+        'firstname', 'f4indexno', 'f6indexno', 'Gender', 'SelectedProgrammes',
+        'MobileNumber', 'OtherMobileNumber', 'EmailAddress', 'Category',
+        'AdmissionStatus', 'Reason', 'Nationality', 'Impairment', 'DateOfBirth',
+        'NationalIdNumber', 'Otherf4indexno', 'Otherf6indexno',
+    ];
 
-        $optionalFields = [
-            'MobileNumber', 'OtherMobileNumber', 'EmailAddress',
-            'Nationality', 'Impairment', 'DateOfBirth', 'NationalIdNumber',
-            'Otherf4indexno', 'Otherf6indexno',
-        ];
+    /**
+     * How many applicants TCU handles reliably in ONE selection request.
+     *
+     * Not a documented limit. Larger requests are reported to truncate silently —
+     * some applicants in the document simply do not land — and to fail the whole
+     * batch, so the ceiling is deliberately conservative. The plural submit
+     * methods refuse to exceed it rather than letting a caller discover the
+     * truncation from TCU's records months later.
+     */
+    public const MAX_SELECTION_APPLICANTS_PER_REQUEST = 10;
 
-        foreach ($optionalFields as $field) {
-            if (!empty($applicant[$field])) {
-                $requestData[$field] = $applicant[$field];
+    /**
+     * Build ONE <RequestParameters> block for a selection submission.
+     *
+     * EVERY element in the sequence is emitted, in order, even when this
+     * institution holds no value for it. That is not defensive style: TCU
+     * validates 3.3 against a fixed template, and a missing element earns
+     * `205 Invalid XML Request` exactly as an out-of-order one does. The previous
+     * implementation appended the contact fields after Category/AdmissionStatus/
+     * ProgrammeAdmitted/Reason and dropped any that were empty, so it could
+     * produce neither the documented order nor the documented element set.
+     *
+     * ProgrammeAdmitted is NOT built here. It scopes the whole request as a
+     * sibling of these blocks, so nesting it inside one is a 205 — see
+     * {@see TCUAPIClient::generateXMLRequest()}.
+     *
+     * @param  array<string, mixed>  $applicant
+     * @return array<string, string>
+     */
+    private function selectionRequestBlock(
+        array $applicant,
+        string $firstNameKey = 'firstname',
+        bool $withNationalId = true
+    ): array {
+        $block = [];
+
+        foreach (self::SELECTION_ELEMENT_ORDER as $element) {
+            if ($element === 'NationalIdNumber' && !$withNationalId) {
+                continue;
             }
+
+            $key = $element === 'firstname' ? $firstNameKey : $element;
+
+            $block[$key] = $element === 'firstname'
+                ? self::firstNameOf($applicant)
+                : (string) ($applicant[$element] ?? '');
         }
 
-        return $requestData;
+        return $block;
+    }
+
+    /**
+     * The single ProgrammeAdmitted a group of applicants shares.
+     *
+     * A selection request carries one admitted programme and every applicant
+     * under it, so a group whose members disagree is not one request. Refused
+     * here rather than silently posting them all under whichever code happened to
+     * come first — that would tell TCU an applicant was admitted to a programme
+     * they never applied to, and admission submissions cannot be withdrawn.
+     *
+     * @param  list<array<string, mixed>>  $applicants
+     */
+    private static function sharedProgrammeAdmitted(array $applicants, bool $selected): string
+    {
+        if (!$selected) {
+            return '';
+        }
+
+        $codes = [];
+
+        foreach ($applicants as $applicant) {
+            $codes[] = trim((string) ($applicant['ProgrammeAdmitted'] ?? ''));
+        }
+
+        $codes = array_values(array_unique($codes));
+
+        if (count($codes) > 1) {
+            throw new ValidationException(
+                'A selection request carries ONE admitted programme; got: ' . implode(', ', $codes),
+                $codes
+            );
+        }
+
+        return $codes[0] ?? '';
     }
 
     /**
@@ -640,36 +874,6 @@ class ApplicantResource extends BaseResource
         return $errors;
     }
     
-    /**
-     * Prepare programme submission data for XML request
-     */
-    private function prepareProgrammeSubmissionData(array $applicant, string $firstNameKey = 'firstname'): array
-    {
-        $requestData = [
-            $firstNameKey => self::firstNameOf($applicant),
-            'f4indexno' => $applicant['f4indexno'],
-            'f6indexno' => $applicant['f6indexno'],
-            'Gender' => $applicant['Gender'],
-            'SelectedProgrammes' => $applicant['SelectedProgrammes'],
-            'Category' => $applicant['Category']
-        ];
-
-        // Add optional fields if provided
-        $optionalFields = [
-            'MobileNumber', 'OtherMobileNumber', 'EmailAddress', 'AdmissionStatus',
-            'ProgrammeAdmitted', 'Reason', 'Nationality', 'Impairment', 'DateOfBirth',
-            'NationalIdNumber', 'Otherf4indexno', 'Otherf6indexno'
-        ];
-
-        foreach ($optionalFields as $field) {
-            if (!empty($applicant[$field])) {
-                $requestData[$field] = $applicant[$field];
-            }
-        }
-
-        return $requestData;
-    }
-
     /**
      * Read the applicant's first name whichever way the caller spelled it.
      *
