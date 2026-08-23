@@ -73,20 +73,30 @@ class ApplicantResourceSession2Test extends TestCase
             'f4indexno' => 'S0123/0001/2023'
         ];
 
-        // The client emits the spec's own field set, so the outgoing payload is
-        // not a passthrough of the caller's array: spec 3.6 names the first
-        // name field `Firstname`, and TCU defines no middlename or surname on
-        // this endpoint.
+        // The client emits the spec's own template, so the outgoing payload is
+        // not a passthrough of the caller's array. Spec 3.6 names the first name
+        // field `Firstname`, defines no middlename or surname, and drops
+        // <NationalIdNumber>; every other element of the 3.3 sequence is present
+        // in the documented order, EMPTY when the caller supplied no value —
+        // TCU answers a request with a missing element `205 Invalid XML Request`
+        // rather than treating it as optional.
         $expectedPayload = [[
             'Firstname' => 'John',
             'f4indexno' => 'S0123/0001/2023',
             'f6indexno' => 'S0123/0001/2025',
             'Gender' => 'M',
             'SelectedProgrammes' => 'DM023',
-            'Category' => 'A',
             'MobileNumber' => '0712345678',
+            'OtherMobileNumber' => '',
             'EmailAddress' => 'john.doe@example.com',
+            'Category' => 'A',
+            'AdmissionStatus' => '',
+            'Reason' => '',
             'Nationality' => 'Tanzanian',
+            'Impairment' => '',
+            'DateOfBirth' => '',
+            'Otherf4indexno' => '',
+            'Otherf6indexno' => '',
         ]];
 
         $this->mockClient->expects($this->once())
@@ -94,7 +104,10 @@ class ApplicantResourceSession2Test extends TestCase
             ->with(
                 '/applicants/resubmit',
                 $expectedPayload,
-                'POST'
+                'POST',
+                // <Request>-level sibling, empty because this caller named no
+                // admitted programme. Nesting it inside the block above is a 205.
+                ['ProgrammeAdmitted' => '']
             )
             ->willReturn($expectedResponse);
 

@@ -3,6 +3,7 @@
     "description": "PHP TCU API Client for communicating between a University and TCU in tanzania",
     "type": "library",
     "license": "MIT",
+    "version": "4.3.0",
     "autoload": {
         "psr-4": {
             "MBLogik\\TCUAPIClient\\": "src/"
