@@ -283,11 +283,22 @@ class ApplicantResource extends BaseResource
     
     /**
      * Submit applicant programme choices (3.3)
-     * 
+     *
      * Usage Context: Undergraduate admission
-     * Description: After selection for admission has been done, submit the list 
+     * Description: After selection for admission has been done, submit the list
      * of applicants with their choices and other contact details to TCU
-     * 
+     *
+     * PREFER submitSelectedApplicants() / submitNotSelectedApplicants(). This
+     * method transmits whatever `ProgrammeAdmitted` the caller supplied, and TCU
+     * reads an EMPTY one as "this applicant was not selected" — so an admitted
+     * applicant whose payload is missing the field is reported to TCU as REFUSED,
+     * silently and unrecoverably. The two named methods each know which outcome
+     * they are asserting: one refuses a payload with no admitted programme, the
+     * other clears the field on purpose.
+     *
+     * All applicants in one call must share an admitted programme; the element is
+     * hoisted to <Request> level where it scopes every block.
+     *
      * @param array $applicantData Single applicant data or array of multiple applicants
      * @return array
      */
@@ -532,27 +543,12 @@ class ApplicantResource extends BaseResource
         $blocks = [];
 
         foreach ($applicants as $index => $applicant) {
-            // Derive Category from CertType when the caller supplies one.
-            if (empty($applicant['Category']) && ! empty($applicant['CertType'])) {
-                $applicant['Category'] = self::categoryForCertType($applicant['CertType']);
-            }
-
-            if ($selected) {
-                if (empty($applicant['ProgrammeAdmitted'])) {
-                    throw new ValidationException(
-                        "ProgrammeAdmitted is required when submitting a selected applicant"
-                    );
-                }
-            } else {
-                // Not selected: no admitted programme, and courses may be unknown.
-                $applicant['ProgrammeAdmitted'] = '';
-                if (empty($applicant['SelectedProgrammes'])) {
-                    $applicant['SelectedProgrammes'] = 'NOT-PROVIDED';
-                }
-            }
-
-            $applicant['AdmissionStatus'] = $applicant['AdmissionStatus'] ?? $defaultAdmissionStatus;
-            $applicant['Reason'] = $applicant['Reason'] ?? $defaultReason;
+            $applicant = $this->normaliseSelectionApplicant(
+                $applicant,
+                $selected,
+                $defaultAdmissionStatus,
+                $defaultReason
+            );
 
             foreach ($this->validateSelectionSubmissionData($applicant) as $error) {
                 $errors[] = count($applicants) > 1 ? "applicant #{$index}: {$error}" : $error;
@@ -580,6 +576,67 @@ class ApplicantResource extends BaseResource
             'POST',
             ['ProgrammeAdmitted' => self::sharedProgrammeAdmitted($applicants, $selected)]
         );
+    }
+
+    /**
+     * Apply the defaults and derivations a selection submission implies, so
+     * validation and the outgoing block see the same record.
+     *
+     * @param  array<string, mixed>  $applicant
+     * @return array<string, mixed>
+     */
+    private function normaliseSelectionApplicant(
+        array $applicant,
+        bool $selected,
+        string $defaultAdmissionStatus = '',
+        string $defaultReason = ''
+    ): array {
+        // Derive Category from CertType when the caller supplies one.
+        if (empty($applicant['Category']) && ! empty($applicant['CertType'])) {
+            $applicant['Category'] = self::categoryForCertType($applicant['CertType']);
+        }
+
+        if ($selected) {
+            if (empty($applicant['ProgrammeAdmitted'])) {
+                throw new ValidationException(
+                    "ProgrammeAdmitted is required when submitting a selected applicant"
+                );
+            }
+        } else {
+            // Not selected: no admitted programme, and courses may be unknown.
+            $applicant['ProgrammeAdmitted'] = '';
+            if (empty($applicant['SelectedProgrammes'])) {
+                $applicant['SelectedProgrammes'] = 'NOT-PROVIDED';
+            }
+        }
+
+        $applicant['AdmissionStatus'] = $applicant['AdmissionStatus'] ?? $defaultAdmissionStatus;
+        $applicant['Reason'] = $applicant['Reason'] ?? $defaultReason;
+
+        return $applicant;
+    }
+
+    /**
+     * Whatever would stop ONE applicant being accepted in a selection request,
+     * under exactly the rules submitSelectedApplicants() applies.
+     *
+     * A group is validated as a unit and refused as a unit, so a caller batching
+     * a cohort uses this to drop the records TCU would reject BEFORE they cost
+     * the rest of the group its request. Returns [] when the applicant is
+     * sendable.
+     *
+     * @param  array<string, mixed>  $applicant
+     * @return list<string>
+     */
+    public function selectionValidationErrors(array $applicant, bool $selected): array
+    {
+        try {
+            $applicant = $this->normaliseSelectionApplicant($applicant, $selected);
+        } catch (ValidationException $e) {
+            return $e->getErrors() ?: [$e->getMessage()];
+        }
+
+        return array_values($this->validateSelectionSubmissionData($applicant));
     }
 
     /**
