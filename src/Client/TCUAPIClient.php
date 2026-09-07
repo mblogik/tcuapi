@@ -342,16 +342,90 @@ class TCUAPIClient
      */
     private function parseXMLResponse(string $xmlString): array
     {
-        $xml = simplexml_load_string($xmlString);
+        $documents = $this->splitXmlDocuments($xmlString);
+        $first = null;
 
-        if ($xml === false) {
-            throw new TCUAPIException("Invalid XML response received from server");
+        foreach ($documents as $document) {
+            $xml = simplexml_load_string($document, 'SimpleXMLElement', LIBXML_NOCDATA);
+
+            if ($xml === false) {
+                continue;
+            }
+
+            $result = json_decode(json_encode($xml), true);
+
+            if (! is_array($result)) {
+                continue;
+            }
+
+            if ($this->carriesPayload($result)) {
+                return $result;
+            }
+
+            $first ??= $result;
         }
 
-        // Convert SimpleXML to array
-        $result = json_decode(json_encode($xml), true);
+        if ($first !== null) {
+            return $first;
+        }
 
-        return $result;
+        throw new TCUAPIException("Invalid XML response received from server");
+    }
+
+    /**
+     * TCU sometimes returns TWO complete XML documents in one body.
+     *
+     * Observed on /applicants/getConfirmed: a valid 200 listing the confirmed
+     * applicants, immediately followed by a second document carrying
+     * `227 Operation not allowed at the moment`:
+     *
+     *     ...</Response></xml><?xml version="1.0" encoding="utf-8"?>
+     *     <xml><Response><ResponseParameters><StatusCode>227</StatusCode>...
+     *
+     * simplexml_load_string rejects the whole body for that second
+     * declaration ("XML declaration allowed only at the start of the
+     * document") and the applicants are lost with it. Splitting on the
+     * declaration keeps the reply that has data.
+     *
+     * @return list<string>
+     */
+    private function splitXmlDocuments(string $body): array
+    {
+        $body = trim($body);
+
+        if ($body === '') {
+            return [];
+        }
+
+        $parts = preg_split('/(?=<\?xml\b)/i', $body, -1, PREG_SPLIT_NO_EMPTY);
+
+        if (! is_array($parts) || $parts === []) {
+            return [$body];
+        }
+
+        return array_values(array_filter(array_map('trim', $parts), static fn (string $p): bool => $p !== ''));
+    }
+
+    /**
+     * Whether a parsed document carries more than a bare status.
+     *
+     * The order of the concatenated documents is TCU's to choose, so the
+     * document with a payload wins regardless of which came first; a
+     * status-only reply is kept as the fallback so its code still surfaces.
+     *
+     * @param  array<string, mixed>  $result
+     */
+    private function carriesPayload(array $result): bool
+    {
+        $parameters = $result['Response']['ResponseParameters']
+            ?? $result['ResponseParameters']
+            ?? null;
+
+        if (! is_array($parameters)) {
+            return isset($result['Results']) || isset($result['Response']['Results']);
+        }
+
+        return array_diff(array_keys($parameters), ['StatusCode', 'StatusDescription']) !== [];
     }
 
     public function getConfig(): Configuration
