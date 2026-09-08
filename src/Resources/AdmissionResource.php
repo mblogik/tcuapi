@@ -256,9 +256,54 @@ class AdmissionResource extends BaseResource
     ): array {
         return $this->postRecord('/admission/requestConfirmationCode', [
             'f4indexno' => $f4indexno,
-            'MobileNumber' => $mobileNumber,
+            'MobileNumber' => self::normaliseMobileNumber($mobileNumber),
             'EmailAddress' => $emailAddress,
         ]);
+    }
+
+    /**
+     * TCU's `MobileNumber` is String(12): `255XXXXXXXXX`, no plus.
+     *
+     * Anything else is REJECTED with an HTTP 500 and an empty body -- no
+     * StatusCode, no description, nothing that reads like a validation error.
+     * On MS TCDC that silently failed all 13 production attempts, so no
+     * applicant holding a multiple admission could be sent a confirmation code
+     * and none of them could confirm or register.
+     *
+     *   +255667368335  (13) -> 500          255667368335 (12) -> 200, code sent
+     *   0694605294     (10) -> 500
+     *
+     * Verified live on 2026-09-08: the same applicant that had failed
+     * repeatedly returned StatusCode 223, "Confirmation code has been sent to
+     * your email address and mobile number", the moment the number was 12
+     * characters.
+     *
+     * Normalised HERE rather than at each call site because it is the wire
+     * format the spec mandates, not a caller's preference -- a second caller
+     * would otherwise reintroduce the same outage. Mirrors what OSIM does
+     * (`format_phone_number()`), which is why the confirmation flow has always
+     * worked there.
+     *
+     * A number that is neither a Tanzanian local nor a 255 number is passed
+     * through untouched: guessing a country code onto a foreign number would
+     * send somebody's confirmation code to a stranger.
+     */
+    public static function normaliseMobileNumber(string $mobileNumber): string
+    {
+        $digits = preg_replace('/[^0-9]/', '', $mobileNumber) ?? '';
+
+        // 0XXXXXXXXX -> 255XXXXXXXXX
+        if (strlen($digits) === 10 && str_starts_with($digits, '0')) {
+            return '255'.substr($digits, 1);
+        }
+
+        // Already 255XXXXXXXXX, with or without a leading + that is now gone.
+        if (strlen($digits) === 12 && str_starts_with($digits, '255')) {
+            return $digits;
+        }
+
+        // Anything else: strip formatting only, and let TCU judge it.
+        return $digits !== '' ? $digits : $mobileNumber;
     }
 
     /**
