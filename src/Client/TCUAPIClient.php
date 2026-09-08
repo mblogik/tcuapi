@@ -155,19 +155,56 @@ class TCUAPIClient
         }
     }
 
+    /**
+     * Server errors TCU returns transiently rather than as a verdict.
+     *
+     * A 5xx from TCU carries no ResponseParameters and no StatusCode -- it is
+     * their server failing, not their answer. Measured against
+     * `/admission/requestConfirmationCode` on 2026-09-08: six identical calls
+     * returned 500 four times and 200 twice, the failures arriving in ~1.5s and
+     * one success taking 35s. Treating that as a verdict tells an admissions
+     * officer the applicant cannot be sent a code, when the truth is that TCU
+     * was briefly unavailable and the same request works on the next attempt.
+     *
+     * 4xx is deliberately NOT here. Those are answers -- bad credentials, a
+     * malformed payload, an unknown method -- and repeating them just sends the
+     * same wrong request again.
+     */
+    private const RETRYABLE_STATUS_CODES = [500, 502, 503, 504];
+
     private function executeRequest(string $url, string $xmlBody, string $method): HttpResponseInterface
     {
         $attempts = 0;
-        $maxAttempts = $this->config->getRetryAttempts();
+        $maxAttempts = max(1, $this->config->getRetryAttempts());
+        $lastStatus = null;
 
         while ($attempts < $maxAttempts) {
             try {
-                return $this->httpClient->sendRequest(
+                $response = $this->httpClient->sendRequest(
                     $method,
                     $url,
                     $this->getHeaders(),
                     $xmlBody
                 );
+
+                $status = $response->getStatusCode();
+
+                // A TRANSIENT SERVER ERROR IS NOT AN ANSWER. The retry loop used
+                // to catch only thrown exceptions, and an HTTP 500 is a
+                // perfectly successful exchange -- the response object comes
+                // back, nothing throws, and the loop returned it on the first
+                // attempt. So `retry_attempts` was configured, looked active,
+                // and never once retried the failure that actually happens.
+                if (! in_array($status, self::RETRYABLE_STATUS_CODES, true)) {
+                    return $response;
+                }
+
+                $lastStatus = $status;
+                $attempts++;
+
+                if ($attempts >= $maxAttempts) {
+                    return $response;
+                }
             } catch (\Throwable $e) {
                 $attempts++;
                 if ($attempts >= $maxAttempts) {
@@ -177,13 +214,17 @@ class TCUAPIClient
                         $e
                     );
                 }
-
-                // Wait before retrying (exponential backoff)
-                usleep(pow(2, $attempts) * 100000); // 0.1s, 0.2s, 0.4s, etc.
             }
+
+            // Exponential backoff, shared by both retry paths.
+            usleep((int) pow(2, $attempts) * 100000); // 0.2s, 0.4s, 0.8s, ...
         }
 
-        throw new NetworkException("Max retry attempts exceeded");
+        throw new NetworkException(
+            $lastStatus !== null
+                ? "TCU returned HTTP {$lastStatus} on all {$maxAttempts} attempts"
+                : 'Max retry attempts exceeded'
+        );
     }
 
     private function getHeaders(): array

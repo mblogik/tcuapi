@@ -22,6 +22,13 @@ class FakeHttpClient implements HttpClientInterface
     private array $responsesByPath = [];
 
     /**
+     * Queued responses per path, consumed in order.
+     *
+     * @var array<string,array<int,array{status:int,body:string,headers:array}>>
+     */
+    private array $sequencesByPath = [];
+
+    /**
      * Configure a fake response for a given path.
      *
      * @param string $path   e.g. "/applicants/checkStatus"
@@ -38,6 +45,25 @@ class FakeHttpClient implements HttpClientInterface
         ];
     }
 
+    /**
+     * Queue a SEQUENCE of responses for one path, returned in order.
+     *
+     * Needed to exercise retry behaviour: a flaky upstream is defined by
+     * answering differently to the same request, which a single fixed response
+     * cannot express. Once the queue is drained the last entry repeats, so a
+     * caller that retries more times than expected still gets a sane answer
+     * rather than an index error masquerading as a test failure.
+     *
+     * @param array<int,array{0:int,1:string}> $pairs [status, body] in order
+     */
+    public function addResponseSequence(string $path, array $pairs): void
+    {
+        $this->sequencesByPath[$path] = array_map(
+            fn (array $p): array => ['status' => $p[0], 'body' => $p[1], 'headers' => []],
+            $pairs,
+        );
+    }
+
     public function sendRequest(string $method, string $url, array $headers = [], ?string $body = null): HttpResponseInterface
     {
         $this->requests[] = [
@@ -49,12 +75,28 @@ class FakeHttpClient implements HttpClientInterface
 
         $path = parse_url($url, PHP_URL_PATH) ?: '/';
 
+        if (! empty($this->sequencesByPath[$path])) {
+            $response = count($this->sequencesByPath[$path]) > 1
+                ? array_shift($this->sequencesByPath[$path])
+                : $this->sequencesByPath[$path][0];
+
+            return $this->makeResponse($response);
+        }
+
         $response = $this->responsesByPath[$path] ?? [
             'status' => 200,
             'body' => '<Response><ResponseParameters><StatusCode>200</StatusCode></ResponseParameters></Response>',
             'headers' => [],
         ];
 
+        return $this->makeResponse($response);
+    }
+
+    /**
+     * @param array{status:int,body:string,headers:array} $response
+     */
+    private function makeResponse(array $response): HttpResponseInterface
+    {
         return new class($response['status'], $response['body'], $response['headers']) implements HttpResponseInterface {
             private int $status;
             private string $body;
