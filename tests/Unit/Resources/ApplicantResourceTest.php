@@ -179,7 +179,7 @@ class ApplicantResourceTest extends TestCase
 
         $body = (string) $this->http->requests[0]['body'];
 
-        $this->assertStringContainsString('<ProgrammeAdmitted/>', $body);
+        $this->assertStringContainsString('<ProgrammeAdmitted></ProgrammeAdmitted>', $body);
         $this->assertStringContainsString('NOT-PROVIDED', $body);
     }
 

@@ -307,7 +307,13 @@ class TCUAPIClient
             $this->appendParameterBlock($xml, $request, $requestParameters);
         }
 
-        return $xml->saveXML();
+        // Every empty element goes as an open+close pair (<Mname></Mname>), never
+        // self-closed (<Mname/>). TCU's 3.19 staff endpoint answered 207 "Data
+        // was not successfully submitted" to a row whose only difference from the
+        // accepted ones was <Mname/> (MSTCDC, 28 Nov 2026), while every OSIM
+        // submission sends <Mname></Mname> and TCU accepted it under the same
+        // rules (27-30 Nov 2026). Applies to every TCU request.
+        return (string) $xml->saveXML(null, LIBXML_NOEMPTYTAG);
     }
 
     /**
